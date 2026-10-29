@@ -1,0 +1,18 @@
+# DR. NILESH SHAH - STOCK ANALYZER - runtime dependencies
+# Install:  python -m pip install -r requirements.txt
+# Tested with Python 3.14 on Windows 11 (minimums = the versions tested).
+
+customtkinter>=5.2.2      # window / widgets
+yfinance>=1.4.1           # Yahoo Finance prices, info, news
+pandas>=3.0.3
+numpy>=2.4
+matplotlib>=3.11          # charts + PDF reports
+pypdf>=6.0                # reads contract values / order books from filing PDFs (Business Orders tab)
+keyring>=25.0             # API keys in Windows Credential Manager
+cryptography>=42.0        # encrypted fallback store for API keys when no keyring is available
+tzdata; sys_platform == "win32"   # time zones on Windows (pandas also pulls this in)
+
+# Optional - only for the cloud AI summary / chat. Without them (or without an
+# API key) the app uses its built-in local engine.
+openai>=2.0
+google-genai>=2.0

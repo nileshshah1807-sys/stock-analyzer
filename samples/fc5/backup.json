@@ -1,0 +1,22 @@
+{
+  "app": "DR. NILESH SHAH - STOCK ANALYZER",
+  "app_version": "3.5.1",
+  "bundle": 1,
+  "exported_at": "2026-09-14T12:20:20",
+  "settings": {
+    "ai_provider": "gemini",
+    "openai_model": "gpt-4o-mini",
+    "gemini_model": "gemini-1.5-flash",
+    "theme": "Dark Pro"
+  },
+  "watchlist": {
+    "watchlist": [
+      "RELIANCE.NS",
+      "AAPL"
+    ],
+    "portfolio": {
+      "AAPL": 5
+    },
+    "alerts": {}
+  }
+}

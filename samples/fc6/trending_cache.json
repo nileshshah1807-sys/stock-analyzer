@@ -1,0 +1,136 @@
+{
+  "v": 2,
+  "generated_at": 1788872980.6188931,
+  "sources_used": [
+    "Reddit",
+    "Yahoo Trending",
+    "Stocktwits",
+    "Most Active US",
+    "NSE Most Active"
+  ],
+  "rows": [
+    {
+      "ticker": "NVDA",
+      "heat": 81.3,
+      "mentions": 5,
+      "total_ups": 6000,
+      "sources": [
+        "r/wallstreetbets",
+        "Yahoo",
+        "Stocktwits"
+      ],
+      "top_posts": [
+        {
+          "title": "NVDA earnings rocket",
+          "sentiment": "Bullish",
+          "ups": 4000,
+          "flair": "News"
+        }
+      ],
+      "sample_titles": [
+        "NVDA earnings rocket"
+      ],
+      "name": "NVIDIA",
+      "bull": 5,
+      "bear": 0,
+      "change_pct": 2.1,
+      "price": 180.5,
+      "sentiment": "Bullish",
+      "sentiment_basis": "Reddit"
+    },
+    {
+      "ticker": "PLTR",
+      "heat": 48.8,
+      "mentions": 0,
+      "total_ups": 0,
+      "sources": [
+        "Stocktwits",
+        "Most Active"
+      ],
+      "top_posts": [],
+      "sample_titles": [],
+      "name": "Palantir",
+      "bull": 0,
+      "bear": 0,
+      "change_pct": 4.2,
+      "price": 141.0,
+      "sentiment": "Bullish",
+      "sentiment_basis": "price"
+    },
+    {
+      "ticker": "WMT",
+      "heat": 25.0,
+      "mentions": 0,
+      "total_ups": 0,
+      "sources": [
+        "Yahoo"
+      ],
+      "top_posts": [],
+      "sample_titles": [],
+      "name": "Walmart",
+      "bull": 0,
+      "bear": 0,
+      "change_pct": -0.1,
+      "price": 97.2,
+      "sentiment": "Mixed",
+      "sentiment_basis": "price"
+    },
+    {
+      "ticker": "F",
+      "heat": 22.0,
+      "mentions": 0,
+      "total_ups": 0,
+      "sources": [
+        "Most Active"
+      ],
+      "top_posts": [],
+      "sample_titles": [],
+      "name": "Ford",
+      "bull": 0,
+      "bear": 0,
+      "change_pct": -1.3,
+      "price": 11.0,
+      "sentiment": "Bearish",
+      "sentiment_basis": "price"
+    },
+    {
+      "ticker": "SBIN.NS",
+      "heat": 21.0,
+      "mentions": 0,
+      "total_ups": 0,
+      "sources": [
+        "NSE Active"
+      ],
+      "top_posts": [],
+      "sample_titles": [],
+      "name": "SBI",
+      "bull": 0,
+      "bear": 0,
+      "change_pct": 0.9,
+      "price": 812.4,
+      "sentiment": "Bullish",
+      "sentiment_basis": "price"
+    },
+    {
+      "ticker": "RELIANCE.NS",
+      "heat": 18.9,
+      "mentions": 3,
+      "total_ups": 1000,
+      "sources": [
+        "r/IndianStreetBets",
+        "NSE name match"
+      ],
+      "top_posts": [],
+      "sample_titles": [
+        "RELIANCE cheap"
+      ],
+      "name": "Reliance",
+      "bull": 3,
+      "bear": 0,
+      "change_pct": 1.1,
+      "price": 2950.0,
+      "sentiment": "Bullish",
+      "sentiment_basis": "Reddit"
+    }
+  ]
+}
