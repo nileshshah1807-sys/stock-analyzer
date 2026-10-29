@@ -4,7 +4,7 @@ import customtkinter as ctk
 import threading
 import time
 import tkinter as tk
-from stock_analyzer.config import APP_VERSION
+from stock_analyzer.config import APP_VERSION, RATING_NEUTRAL, RATING_POSITIVE, RATING_STRONG
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources.sec import set_sec_contact
 from stock_analyzer.storage import SettingsManager, WatchlistManager
@@ -271,11 +271,11 @@ class StockAnalyzerApp(SidebarMixin, TickerDbMixin, AnalysisMixin, HomeMixin, St
         the current on-screen theme's colour."""
         # Neutral wording on purpose: these describe the MODEL SCORE, not an
         # instruction to buy or sell (in India, buy/sell calls are regulated
-        # research-analyst activity). Thresholds unchanged: 70 / 55 / 40.
-        if combined >= 70:
+        # research-analyst activity). Thresholds: config.RATING_*.
+        if combined >= RATING_STRONG:
             return "STRONG", (Theme.GREEN if ui else '#00cc00')
-        if combined >= 55:
+        if combined >= RATING_POSITIVE:
             return "POSITIVE", (Theme.GREEN if ui else '#66ff33')
-        if combined >= 40:
+        if combined >= RATING_NEUTRAL:
             return "NEUTRAL", (Theme.YELLOW if ui else '#ffcc00')
         return "WEAK", (Theme.RED if ui else '#ff3333')

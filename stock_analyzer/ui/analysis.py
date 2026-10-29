@@ -215,9 +215,6 @@ class AnalysisMixin:
         except Exception:
             pass
         return None
-    def _fetch_scoring_inputs(self, ticker, data):
-        """(score window, own-index closes) for the single-stock scores."""
-        return self._fetch_score_window(ticker, data), self._fetch_benchmark(ticker)
     def _load_sector_stats(self):
         """Sector medians from the latest Top-20 scan (in memory, else its
         disk copy when under 7 days old); None before any scan has run."""

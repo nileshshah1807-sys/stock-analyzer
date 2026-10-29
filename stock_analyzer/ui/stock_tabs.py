@@ -6,7 +6,7 @@ import threading
 import webbrowser
 from stock_analyzer.analysis.indicators import TechnicalIndicators
 from stock_analyzer.analysis.scoring import FundamentalAnalysis
-from stock_analyzer.config import APP_VERSION_NUM
+from stock_analyzer.config import APP_VERSION_NUM, RATING_NEUTRAL, RATING_POSITIVE, RATING_STRONG
 from stock_analyzer.sources.news import NewsFetcher
 from stock_analyzer.theme import Theme
 from stock_analyzer.ui.widgets import page_heading
@@ -194,7 +194,8 @@ class StockTabsMixin:
     def update_scorecard(self):
         tab = self._clear_tab("Score")
         page_heading(tab, "SCORE", f"Overall score - {self.current_ticker}",
-                     "Rating scale: STRONG 70+ | POSITIVE 55+ | NEUTRAL 40+ | WEAK below 40 - a model score, not a recommendation",
+                     f"Rating scale: STRONG {RATING_STRONG}+ | POSITIVE {RATING_POSITIVE}+ | NEUTRAL {RATING_NEUTRAL}+ | "
+                     f"WEAK below {RATING_NEUTRAL} - a model score, not a recommendation",
                      accent=Theme.YELLOW)
         if self.current_data is None:
             return
@@ -226,7 +227,7 @@ class StockTabsMixin:
             card = ctk.CTkFrame(parent)
             card.pack(fill="x", padx=10, pady=8)
             ctk.CTkLabel(card, text=title, font=ctk.CTkFont(size=16, weight="bold"), text_color=Theme.ACCENT).pack(pady=(10, 5))
-            clr = Theme.GREEN if pct >= 70 else Theme.YELLOW if pct >= 40 else Theme.RED
+            clr = Theme.GREEN if pct >= RATING_STRONG else Theme.YELLOW if pct >= RATING_NEUTRAL else Theme.RED
             ctk.CTkLabel(card, text=f"{pct:.0f}%", font=ctk.CTkFont(size=44, weight="bold"), text_color=clr).pack()
             # zone wording - a 60% Momentum is not a call on the stock
             zone = zones[0] if pct >= 80 else zones[1] if pct >= 60 else zones[2] if pct >= 40 else zones[3] if pct >= 20 else zones[4]
@@ -246,7 +247,7 @@ class StockTabsMixin:
                    ("EXPLOSIVE", "AGGRESSIVE", "ACTIVE", "DEFENSIVE", "LOW"))
         overall_card = ctk.CTkFrame(scroll, border_width=2, border_color=Theme.ACCENT)
         overall_card.pack(fill="x", padx=10, pady=12)
-        oclr = Theme.GREEN if overall >= 70 else Theme.YELLOW if overall >= 40 else Theme.RED
+        oclr = Theme.GREEN if overall >= RATING_STRONG else Theme.YELLOW if overall >= RATING_NEUTRAL else Theme.RED
         ctk.CTkLabel(overall_card, text="OVERALL RATING", font=ctk.CTkFont(size=18, weight="bold")).pack(pady=(12, 0))
         ctk.CTkLabel(overall_card, text=f"{overall:.0f}%", font=ctk.CTkFont(size=52, weight="bold"), text_color=oclr).pack()
         overall_rating, _ = self._rating_for(overall)   # app-wide 70/55/40 scale

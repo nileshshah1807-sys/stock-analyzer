@@ -10,7 +10,7 @@ import time
 import tkinter as tk
 from stock_analyzer import scan_store
 from stock_analyzer.analysis.scoring import BetaScore
-from stock_analyzer.config import TOP20_RESULT_FRESH
+from stock_analyzer.config import RATING_POSITIVE, TOP20_RESULT_FRESH
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources.news import NewsFetcher
 from stock_analyzer.sources.prices import fetch_live_price_snapshot
@@ -86,7 +86,7 @@ class Top20Mixin:
                                 "Fundamentals use sector-aware rules, with P/E and P/B judged against this scan's own sector medians.   "
                                 "Universe: FULL market - every operating-company STOCK (mega, large, mid & micro caps) on NYSE, NASDAQ, NSE and BSE - ETFs excluded; a company listed on both NSE and BSE is scanned once (NSE).   "
                                 "Hard gates: penny stocks < Rs10 / $5 and illiquid counters < Rs50 lakh / $100k "
-                                "avg daily value are excluded.   Only STRONG / POSITIVE rows (Overall >= 55) are listed.   "
+                                f"avg daily value are excluded.   Only STRONG / POSITIVE rows (Overall >= {RATING_POSITIVE}) are listed.   "
                                 "Fund. column shows the coverage-adjusted value actually scored."),
                      font=ctk.CTkFont(size=10), text_color=Theme.TEXT_MUTED,
                      wraplength=1100, justify="left", anchor="w").pack(fill="x", padx=12, pady=(0, 4))

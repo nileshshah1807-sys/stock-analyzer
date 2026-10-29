@@ -12,7 +12,7 @@ from stock_analyzer.analysis.scoring import (
     top20_is_scannable_stock, top20_mcap_bucket)
 from stock_analyzer import scan_store
 from stock_analyzer.config import (
-    CACHE_DIR, INDIA_TICKERS, TOP20_BSE_CAP, TOP20_BSE_FALLBACK_MAX, TOP20_BSE_FALLBACK_MIN_CR,
+    CACHE_DIR, INDIA_TICKERS, RATING_POSITIVE, TOP20_BSE_CAP, TOP20_BSE_FALLBACK_MAX, TOP20_BSE_FALLBACK_MIN_CR,
     TOP20_DEEP_MCAP, TOP20_DEEP_N,
     TOP20_DEEP_PER_SEGMENT, TOP20_DEEP_WORKERS, TOP20_INFO_TTL, TOP20_INR_PER_USD,
     TOP20_IN_CAP, TOP20_MIN_ADV_IN, TOP20_MIN_ADV_US, TOP20_MIN_BARS, TOP20_MIN_PRICE_IN,
@@ -804,11 +804,11 @@ class Top20ScanMixin:
         # listed on NSE + BSE (RELIANCE.NS / 500325.BO) or as US share classes
         # (GOOG / GOOGL) must occupy one slot - the most liquid listing wins.
         # REPORT GATE: the Daily Top 20 lists only POSITIVE-or-better rows
-        # (combined >= 55) - a NEUTRAL/WEAK stock inside a
+        # (combined >= RATING_POSITIVE) - a NEUTRAL/WEAK stock inside a
         # "Top 20" report is a bug (user requirement). If fewer than 20 clear
         # the bar on a weak day, the report shows the qualifiers plus a note.
         diff_pool = _dedupe_top(scored, min(len(scored), 200))
-        buy_pool = [s for s in diff_pool if s['combined'] >= 55.0]
+        buy_pool = [s for s in diff_pool if s['combined'] >= RATING_POSITIVE]
         self._buy_pool_size = len(buy_pool)
         self._top20_total_scored = len(scored)
         self._top20_scan_time = time.time()

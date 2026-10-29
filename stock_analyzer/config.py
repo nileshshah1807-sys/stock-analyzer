@@ -104,6 +104,15 @@ TOP20_W_RISK = 0.10         # Risk / red-flags 10% (lower risk, fewer flags -> h
 
 TOP20_W_BETA = 0.10         # Beta 10% (HIGHER beta -> higher score, per user criteria)
 
+# Rating scale for an overall score (Score tab, Top 20 gate, PDFs): STRONG /
+# POSITIVE / NEUTRAL from these minimums, WEAK below. The Top 20 lists only
+# POSITIVE-or-better rows.
+RATING_STRONG = 70
+
+RATING_POSITIVE = 55
+
+RATING_NEUTRAL = 40
+
 # The single-stock Score tab and PDF use this SAME 50/20/10/10/10 blend on the
 # same 1y window, so a stock scores identically there and in the Top 20.
 SCORE_WINDOW_DAYS = 366     # single-stock scores use the last ~1y, like the scan

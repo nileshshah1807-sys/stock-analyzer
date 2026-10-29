@@ -168,8 +168,6 @@ class SidebarMixin:
             self.wl_remove(t)
         elif t:
             self.toast(f"{t} is not in the watchlist")
-    def wl_load_selected(self, ticker=None):
-        pass  # legacy no-op
     def _show_autocomplete(self, event=None):
         """Show ticker suggestion dropdown when typing (name, symbol OR BSE
         scrip code; ranked via rank_ticker_matches; Up/Down + Enter work)."""

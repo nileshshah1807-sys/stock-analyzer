@@ -11,7 +11,7 @@ try:
 except Exception:
     HAS_KEYRING = False
 from stock_analyzer.config import (
-    APP_NAME, APP_VERSION_NUM, CACHE_DIR, CACHE_TTL, USER_DATA_BUNDLE_VERSION)
+    APP_NAME, APP_VERSION_NUM, CACHE_DIR, CACHE_TTL, TICKER_RE, USER_DATA_BUNDLE_VERSION)
 from stock_analyzer.logsetup import log
 
 def _fernet():
@@ -217,19 +217,17 @@ class WatchlistManager:
                 with open(WatchlistManager.FILE, "r") as f:
                     data = json.load(f)
                     data.setdefault("watchlist", ["AAPL", "MSFT", "GOOGL", "TSLA", "NVDA"])
-                    data.setdefault("portfolio", {})
-                    data.setdefault("alerts", {})
                     return data
             except Exception:
                 pass
-        return {"watchlist": ["AAPL", "MSFT", "GOOGL", "TSLA", "NVDA"], "portfolio": {}, "alerts": {}}
+        return {"watchlist": ["AAPL", "MSFT", "GOOGL", "TSLA", "NVDA"]}
     @staticmethod
     def save(data):
         DataCache.ensure_dir()
         write_json_atomic(WatchlistManager.FILE, data, indent=2)
 
 def export_user_data_bundle(path, settings, wl_data):
-    """Portable one-file backup: app settings + watchlist/portfolio/alerts.
+    """Portable one-file backup: app settings + watchlist.
     API keys are NEVER exported - they live in the OS keyring (keyring/fernet)
     and stay on the machine; the bundle is safe to email/move between PCs."""
     safe_settings = {k: v for k, v in (settings or {}).items()
@@ -254,9 +252,10 @@ def import_user_data_bundle(path):
     w = b["watchlist"]
     if not isinstance(w.get("watchlist", []), list):
         raise ValueError("Backup file is corrupt (watchlist must be a list)")
-    w.setdefault("watchlist", [])
-    w.setdefault("portfolio", {})
-    w.setdefault("alerts", {})
+    # the file may come from another PC or a hand edit: keep real tickers only
+    # (a non-text entry crashed the watchlist price refresh)
+    tickers = (str(t).strip().upper() for t in w.get("watchlist", []) if isinstance(t, str))
+    w["watchlist"] = list(dict.fromkeys(t for t in tickers if TICKER_RE.match(t)))
     s = dict(b["settings"])
     for k in ("openai_key", "gemini_key"):
         s.pop(k, None)   # keys always go through the keyring, never this file

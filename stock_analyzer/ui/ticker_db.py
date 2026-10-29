@@ -620,6 +620,9 @@ class TickerDbMixin:
                 db = getattr(self, "ticker_db", None)
                 if not db:
                     return
+                # rebuild a COPY and swap it in at the end: edited in place, a
+                # running scan's lookups briefly found no .NS/.BO stock at all
+                db = dict(db)
                 # drop stale entries per side, re-add from fresh masters.
                 # (per side: if one source failed, its entries stay intact)
                 if nse:
@@ -640,6 +643,7 @@ class TickerDbMixin:
                                       master.get("bse_names", {}),
                                       master.get("bse_meta", {}),
                                       master.get("nse_meta", {}))
+                self.ticker_db = db
                 try:
                     with open(os.path.join(CACHE_DIR, "ticker_db.json"), "w", encoding="utf-8") as f:
                         json.dump(db, f, ensure_ascii=False)

@@ -79,8 +79,6 @@ The tests are built to be safe:
 - The contrast test opens every tab in all six themes and fails if any text drops below a 3:1 contrast ratio.
 - An error inside a worker thread fails the test instead of being printed and ignored.
 
-The `samples/e2e_*.py` scripts are the originals these tests were ported from. They target the old single-file build (kept as `stock_analyzer_pro_v3_5_1.fixed.py.before-split.bak`) and a Linux path, so use `tests/` from now on.
-
 ## Build the Windows .exe
 
 Double-click `build_exe.bat`. It runs the offline tests first and builds only if they pass. The result is `dist\DrNileshShah-StockAnalyzer.exe`:
@@ -110,12 +108,12 @@ Deleting any of them is safe; the app rebuilds what it needs.
 Warnings and every uncaught error go to
 `%USERPROFILE%\.stock_analyzer_cache\logs\stock_analyzer.log`. The file rotates at 2 MB and keeps 5 old files. This covers the main window, background threads and button handlers. To find it, open **Settings → Open log folder**.
 
-## Backups of the old single file
+## History and old versions
 
-| File | What it is |
-|---|---|
-| `stock_analyzer_pro_v3_5_1.fixed.py` | now only a launcher for the package |
-| `...fixed.py.before-split.bak` | the complete single-file app before the split |
-| `...fixed.py.before-10-15.bak`, `...fixed.py.bak` | earlier backups |
-| `stock_analyzer.before-deepscan-2026-10-01.tar.gz` | the package and tests before the October 2026 bug-fix pass |
-| `stock_analyzer.before-improvements-2026-10-01.tar.gz` | the package and tests before the 3.5.2 improvements |
+The project is a git repository. `stock_analyzer_pro_v3_5_1.fixed.py` is only a launcher for the package.
+
+The old single-file versions (`...fixed.py.before-split.bak` and the other `.bak` files), the two `.tar.gz` snapshots and the old `samples/` scripts were removed from the folder. They are kept in the first commit, `e2163f1`. To get one back:
+
+```
+git checkout e2163f1 -- stock_analyzer_pro_v3_5_1.fixed.py.before-split.bak
+```

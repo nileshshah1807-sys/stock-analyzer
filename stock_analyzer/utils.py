@@ -304,19 +304,6 @@ def rank_ticker_matches(db, query, limit=15):
 def currency_symbol(ticker: str) -> str:
     return "Rs" if ".NS" in ticker or ".BO" in ticker else "$"
 
-def format_value(value):
-    if value == "N/A" or value is None:
-        return "N/A"
-    if isinstance(value, float):
-        if 0 < abs(value) < 1:
-            return f"{value:.2%}"
-        if abs(value) > 1e9:
-            return f"${value / 1e9:.2f}B"
-        if abs(value) > 1e6:
-            return f"${value / 1e6:.2f}M"
-        return f"{value:.2f}"
-    return str(value)
-
 _PCT_METRICS = {"Profit Margin", "ROE", "ROA", "Revenue Growth", "Earnings Growth",
                 "Dividend Yield", "Payout Ratio"}
 
@@ -324,14 +311,14 @@ _RATIO_METRICS = {"P/E Ratio", "Forward P/E", "P/B Ratio", "PEG Ratio", "Current
                   "Debt/Equity", "Quick Ratio", "Beta"}
 
 def format_metric(name, value):
-    """Fundamental-tab formatter keyed on the metric, not the magnitude:
-    format_value() showed every float under 1 as a percent, so Beta 0.85
-    read '85.00%' and a 150% revenue growth read '1.50'."""
+    """Fundamental-tab formatter keyed on the metric, not the magnitude
+    (by magnitude, Beta 0.85 read '85.00%' and a 150% revenue growth '1.50').
+    Anything else (Sector, Industry, Country) is shown as text."""
     if name == "Debt/Equity":
         return format_debt_equity(value) if _safe_num(value) is not None else \
             ("N/A" if value in (None, "", "N/A") else str(value))
     if name not in _PCT_METRICS and name not in _RATIO_METRICS:
-        return format_value(value)
+        return "N/A" if value in (None, "N/A") else str(value)
     f = _safe_num(value)
     if f is None:
         return "N/A" if value in (None, "", "N/A") else str(value)

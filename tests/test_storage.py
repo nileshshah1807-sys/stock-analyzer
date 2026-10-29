@@ -110,7 +110,7 @@ def test_watchlist_defaults_and_round_trip(store):
     assert WatchlistManager.load()["watchlist"] == ["AAPL", "MSFT", "GOOGL", "TSLA", "NVDA"]
     WatchlistManager.save({"watchlist": ["TCS.NS"]})
     wl = WatchlistManager.load()
-    assert wl["watchlist"] == ["TCS.NS"] and wl["portfolio"] == {} and wl["alerts"] == {}
+    assert wl["watchlist"] == ["TCS.NS"]
 
 
 # ------------------------------------------------------------ backup bundle
@@ -118,7 +118,7 @@ def test_backup_round_trip_never_exports_keys(store):
     settings = SettingsManager.load()
     settings.update({"ai_provider": "gemini", "openai_key": "sk-TESTSECRET", "gemini_key": "AIzaTEST", "theme": "Dark Pro"})
     wl = WatchlistManager.load()
-    wl["watchlist"], wl["portfolio"] = ["RELIANCE.NS", "AAPL"], {"AAPL": 5}
+    wl["watchlist"] = ["RELIANCE.NS", "AAPL"]
     out = store / "backup.json"
     export_user_data_bundle(str(out), settings, wl)
     raw = out.read_text()
@@ -141,3 +141,11 @@ def test_foreign_or_corrupt_backup_rejected(store, body):
     p.write_text(body)
     with pytest.raises(ValueError):
         import_user_data_bundle(str(p))
+
+
+def test_backup_import_keeps_only_real_tickers(store):
+    p = store / "edited.json"
+    p.write_text(json.dumps({"settings": {}, "watchlist": {"watchlist": [
+        "AAPL", 5, None, " tcs.ns ", "AAPL", "../../etc", "", {"t": "X"}]}}))
+    _, w = import_user_data_bundle(str(p))
+    assert w["watchlist"] == ["AAPL", "TCS.NS"], "a non-text entry used to crash the watchlist price refresh"

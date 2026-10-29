@@ -524,3 +524,25 @@ def test_screener_reads_consolidated_accounts_first(monkeypatch):
     got = india.fetch_screener_fundamentals("AAKAAR")
     assert got["trailingPE"] == 40.8 and got["accountsBasis"] == "standalone"
     assert [u.endswith("consolidated/") for u in urls] == [True, False]
+
+
+def test_master_refresh_swaps_in_a_new_list(monkeypatch, tmp_path):
+    from stock_analyzer.ui import ticker_db as tdb
+    monkeypatch.setattr(tdb, "refresh_symbol_master",
+                        lambda force=False: (True, {"nse": ["NEW"], "bse": ["500001"], "us": []}))
+    monkeypatch.setattr(tdb, "CACHE_DIR", str(tmp_path))
+    old = {"OLD.NS": {"region": "IN"}, "500325.BO": {"region": "IN"}, "AAPL": {"region": "US"}}
+    during = []
+
+    def add_india(db, nse, bse, *a):
+        during.append(set(old))                       # what a running scan sees mid-rebuild
+        db.update({f"{s}.NS": {"region": "IN"} for s in nse})
+        db.update({f"{s}.BO": {"region": "IN"} for s in bse})
+    fake = types.SimpleNamespace(ticker_db=old, after=lambda ms, fn: fn(), toast=lambda *a: None,
+                                 _update_universe_label=lambda: None, _add_us_to_db=lambda *a: None,
+                                 _add_india_to_db=add_india)
+    TickerDbMixin._symbol_master_refresh_thread(fake)
+    assert set(fake.ticker_db) == {"NEW.NS", "500001.BO", "AAPL"}
+    assert during == [{"OLD.NS", "500325.BO", "AAPL"}] and set(old) == {"OLD.NS", "500325.BO", "AAPL"}, \
+        "the list in use used to lose every .NS/.BO stock while it was rebuilt"
+    assert (tmp_path / "ticker_db.json").exists()

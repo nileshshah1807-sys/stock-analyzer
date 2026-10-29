@@ -10,7 +10,8 @@ import threading
 from stock_analyzer.ai import AISummarizer
 from stock_analyzer.analysis.indicators import TechnicalIndicators
 from stock_analyzer.analysis.scoring import FundamentalAnalysis
-from stock_analyzer.config import APP_NAME, APP_VERSION, APP_VERSION_NUM
+from stock_analyzer.config import (
+    APP_NAME, APP_VERSION, APP_VERSION_NUM, RATING_NEUTRAL, RATING_POSITIVE, RATING_STRONG)
 from stock_analyzer.logsetup import log
 from stock_analyzer.utils import (
     _fmt_market_cap, _fmt_money, _safe_num, currency_symbol, format_debt_equity, format_number,
@@ -39,7 +40,12 @@ class ReportsMixin:
         if not fpath:
             return
         if fpath.endswith(".csv"):
-            self.current_data.to_csv(fpath)
+            try:
+                self.current_data.to_csv(fpath)
+            except Exception as e:   # e.g. the file is open in Excel, which locks it
+                log.warning(f"CSV export failed: {e}")
+                messagebox.showerror("Error", f"Could not save the CSV:\n{e}\n\nIs the file open in another program?")
+                return
             messagebox.showinfo("Success", f"Data exported to:\n{fpath}")
             return
         self.status_var.set("Generating PDF report...")
@@ -167,7 +173,7 @@ class ReportsMixin:
             ax_c3 = fig3.add_axes([0.05, 0.12, 0.9, 0.78]); ax_c3.set_facecolor("white"); ax_c3.axis('off')
             ax_c3.set_xlim(0, 1); ax_c3.set_ylim(0, 1)
             def _band_color(p):
-                return '#00cc00' if p >= 70 else '#ffcc00' if p >= 40 else '#ff3333'
+                return '#00cc00' if p >= RATING_STRONG else '#ffcc00' if p >= RATING_NEUTRAL else '#ff3333'
             bh = 0.05           # bar height; strict vertical budget so 5 blocks never overflow
             by = 0.87
             fam_name = FundamentalAnalysis.FAMILY_NAMES.get(sc["family"], "General")
@@ -298,7 +304,7 @@ class ReportsMixin:
         avg_combined = sum(s['combined'] for s in stocks) / n if n else 0
         avg_fund = sum(s['fundamental'] for s in stocks) / n if n else 0
         avg_tech = sum(s['technical'] for s in stocks) / n if n else 0
-        buy_count = sum(1 for s in stocks if s['combined'] >= 55)
+        buy_count = sum(1 for s in stocks if s['combined'] >= RATING_POSITIVE)
         top_rating, top_color = self._rating_for(stocks[0]['combined']) if stocks else ("N/A", '#888888')
         now_str = datetime.now().strftime('%B %d, %Y at %H:%M')
         with PdfPages(fpath) as pdf:
