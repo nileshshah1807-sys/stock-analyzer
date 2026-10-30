@@ -3,11 +3,10 @@ from __future__ import annotations
 import customtkinter as ctk
 import threading
 from stock_analyzer.config import APP_VERSION_NUM
-from stock_analyzer.sources.prices import fetch_live_price_snapshot
-from stock_analyzer.sources.yahoo import fetch_yahoo_quotes_batch
+from stock_analyzer.sources.prices import fetch_watchlist_quotes
 from stock_analyzer.storage import WatchlistManager
 from stock_analyzer.theme import Theme
-from stock_analyzer.utils import _safe_num, currency_symbol, rank_ticker_matches, sanitize_ticker
+from stock_analyzer.utils import currency_symbol, rank_ticker_matches, sanitize_ticker
 
 class SidebarMixin:
     """Sidebar: ticker search + autocomplete, watchlist, tools, settings switches."""
@@ -102,28 +101,7 @@ class SidebarMixin:
         if not tickers:
             return
         def work():
-            quotes = {}
-            us = [t for t in tickers if not t.endswith((".NS", ".BO"))]
-            if us:
-                try:
-                    for t, inf in (fetch_yahoo_quotes_batch(us) or {}).items():
-                        p = _safe_num(inf.get("currentPrice"))
-                        pc = _safe_num(inf.get("regularMarketChangePercent"))
-                        if p is not None:
-                            quotes[t] = (p, pc)
-                except Exception:
-                    pass
-            for t in tickers:
-                if t in quotes:
-                    continue
-                try:
-                    snap = fetch_live_price_snapshot(t, getattr(self, "_isin_cross", None))
-                except Exception:
-                    snap = {}
-                p = _safe_num((snap or {}).get("regularMarketPrice"))
-                pc = _safe_num((snap or {}).get("regularMarketChangePercent"))
-                if p is not None:
-                    quotes[t] = (p, pc)
+            quotes = fetch_watchlist_quotes(tickers, getattr(self, "_isin_cross", None))
             self.after(0, lambda q=dict(quotes): self._paint_watchlist_prices(q))
         threading.Thread(target=work, daemon=True).start()
     def _paint_watchlist_prices(self, quotes):

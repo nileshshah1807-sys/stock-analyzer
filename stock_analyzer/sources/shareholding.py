@@ -641,3 +641,54 @@ def fetch_us_fund_1y(cusip, fund_names):
     if out or not failed:   # a network blip must not blank the column for 12h
         _SH_FUND_CACHE[ck] = {"ts": time.time(), "data": out}
     return out
+
+def us_one_year(ow):
+    """1-year share-count pairs for the US ownership view, from the 13F
+    (institutions) and N-PORT (funds) histories attached to `ow`:
+    {"inst": {name: (now, year ago)}, "inst_total": (now, year ago),
+     "funds": {name: (now, year ago, span)}, "funds_total": (now, year ago)}.
+    A 13F pair compares the latest quarter with the same quarter a year
+    earlier. span is '' for a full year, else ' (6M)' etc. (shorter fund
+    filing history). Totals add only holders with both numbers, count a
+    filer once (two Yahoo names can map to one 13F filer) and leave out
+    funds with a short span; (None, None) when nothing qualifies."""
+    def total(pairs):
+        both = [(a, b) for a, b in pairs if a and b]
+        return (sum(a for a, _ in both), sum(b for _, b in both)) if both else (None, None)
+    inst, by_cik = {}, {}
+    for h in (ow.get("h13f") or {}).get("holders") or []:
+        q = h.get("quarters") or {}
+        p = max(q) if q else None
+        pair = ((q[p].get("shares"), (q.get(f"{int(p[:4]) - 1}{p[4:]}") or {}).get("shares"))
+                if p else (None, None))
+        inst[h.get("name")] = pair
+        by_cik[h.get("cik")] = pair
+    funds, full = {}, []
+    for nm, f in (ow.get("hfund") or {}).items():
+        span = ""
+        try:
+            days = (datetime.date.fromisoformat(f["date"]) - datetime.date.fromisoformat(f["prior_date"])).days
+            span = f" ({round(days / 30.4)}M)" if days < 330 else ""
+        except Exception:
+            pass
+        funds[nm] = (f.get("shares"), f.get("prior_shares"), span)
+        if not span:
+            full.append((f.get("shares"), f.get("prior_shares")))
+    return {"inst": inst, "inst_total": total(by_cik.values()), "funds": funds, "funds_total": total(full)}
+
+def fetch_us_holder_history(ticker, ow):
+    """The 1-year history behind the US ownership view: the top institutions'
+    SEC 13F positions, then the top mutual funds' / ETFs' SEC N-PORT
+    positions (located by the CUSIP the 13F lookup found). Fund names are
+    never matched to their parent's 13F. {"h13f": {...}, "hfund": {...}},
+    each {} when its source failed."""
+    names = [h.get("name") for h in (ow.get("institutions") or []) if h.get("name")]
+    try:
+        h13f = fetch_us_13f_history(ticker, names, max_managers=8) or {}
+    except Exception:
+        h13f = {}
+    try:
+        hfund = fetch_us_fund_1y(h13f.get("cusip"), [h.get("name") for h in ow.get("funds") or []])
+    except Exception:
+        hfund = {}
+    return {"h13f": h13f, "hfund": hfund}

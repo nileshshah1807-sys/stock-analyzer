@@ -1,0 +1,47 @@
+# The website's Daily Top 20 and score back-test: a full-market scan takes
+# ~20 minutes, far over a Vercel request's 5-minute limit, so it runs here
+# every weekday night. The new data is committed to web_data/ and Vercel
+# redeploys the site with it.
+name: Nightly data
+
+on:
+  schedule:
+    - cron: "30 22 * * 1-5"   # 22:30 UTC Mon-Fri: NYSE and NSE are both closed
+  workflow_dispatch: {}        # "Run workflow" button for a scan on demand
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-data
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends tk8.6 xvfb
+          python -m pip install -q -r requirements.txt
+
+      - name: Scan
+        run: xvfb-run -a python scripts/nightly.py
+
+      - name: Commit the new data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web_data
+          if git diff --cached --quiet; then echo "No data changes."; exit 0; fi
+          git commit -m "Nightly data $(date -u +%Y-%m-%d)"
+          git pull --rebase --autostash
+          git push

@@ -228,8 +228,8 @@ def test_autorefresh_rearms(bare_app):
 # ------------------------------------------------------------ analysed-stock tabs
 @pytest.fixture
 def tab_app(bare_app, tmp_path, monkeypatch):
-    from stock_analyzer.ui import analysis as ui_analysis
-    monkeypatch.setattr(ui_analysis, "CACHE_DIR", str(tmp_path))
+    from stock_analyzer import pipeline
+    monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path))
     app = bare_app
     app.tabs = ctk.CTkTabview(app)
     for t in ("Overview", "Score", "Technical", "Forecast", "Fundamental", "Charts"):
@@ -465,8 +465,7 @@ def test_every_theme_keeps_text_readable(monkeypatch):
         "S&P 500": {"symbol": "^GSPC", "price": 6500.0, "change": 12.0, "change_pct": 0.2},
         "Nifty 50": {"symbol": "^NSEI", "price": 25000.0, "change": -40.0, "change_pct": -0.16}})
     monkeypatch.setattr(ticker_db, "refresh_symbol_master", lambda force=False: (False, load_symbol_master_cache()))
-    monkeypatch.setattr(sidebar, "fetch_yahoo_quotes_batch", lambda syms, **k: {})
-    monkeypatch.setattr(sidebar, "fetch_live_price_snapshot", lambda t, cross=None: {})
+    monkeypatch.setattr(sidebar, "fetch_watchlist_quotes", lambda tickers, cross=None: {})
     monkeypatch.setattr(top20, "fetch_live_price_snapshot", lambda t, cross=None: {})
     monkeypatch.setattr(SettingsManager, "save", staticmethod(lambda data: None))
 

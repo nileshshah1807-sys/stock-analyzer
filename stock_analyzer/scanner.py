@@ -24,7 +24,6 @@ from stock_analyzer.sources.india import (
     fetch_bse_history, fetch_india_official_info, fetch_screener_fundamentals, unify_indian_pe)
 from stock_analyzer.sources.symbols import yahoo_symbol
 from stock_analyzer.sources.yahoo import fetch_us_deep_fundamentals, fetch_yahoo_quotes_batch
-from stock_analyzer.theme import Theme
 from stock_analyzer.utils import _is_rate_limit, _yf_info_normalized
 
 class Top20ScanMixin:
@@ -88,6 +87,7 @@ class Top20ScanMixin:
         # full-universe scan in parallel - double the rate-limit pressure and
         # two threads overwriting the same results.
         if getattr(self, "_top20_running", False):
+            from stock_analyzer.theme import Theme   # UI only: the nightly job and server have no Tk
             self.toast("Top 20 scan already running...", Theme.YELLOW)
             return
         self._top20_running = True

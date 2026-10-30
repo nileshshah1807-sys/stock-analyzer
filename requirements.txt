@@ -11,6 +11,7 @@ pypdf>=6.0                # reads contract values / order books from filing PDFs
 keyring>=25.0             # API keys in Windows Credential Manager
 cryptography>=42.0        # encrypted fallback store for API keys when no keyring is available
 tzdata; sys_platform == "win32"   # time zones on Windows (pandas also pulls this in)
+fastapi>=0.162             # the website's API (Vercel); the desktop app never imports it
 
 # Optional - only for the cloud AI summary / chat. Without them (or without an
 # API key) the app uses its built-in local engine.

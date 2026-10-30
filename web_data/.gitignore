@@ -1,0 +1,14 @@
+# Only the shared data the website needs (written nightly by scripts/nightly.py).
+# Everything else the app caches here (logs, per-stock files, settings) stays out.
+*
+!.gitignore
+!ticker_db.json
+!symbol_master.json
+!top20_last_scan.json
+!top20_history.json
+!score_backtest.json
+!sector_peer_stats.json
+!fundamentals_cache.json
+!nse_holidays.json
+!sec_fund_series.json
+!sec_ticker_ciks.json

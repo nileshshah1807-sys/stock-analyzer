@@ -1,7 +1,10 @@
-"""Cloud AI (OpenAI / Gemini) calls and the local finance-headline sentiment engine."""
+"""Cloud AI (OpenAI / Gemini) calls, the chat answer and the local finance-headline sentiment engine."""
 from __future__ import annotations
 import re
+from stock_analyzer.analysis.indicators import TechnicalIndicators
+from stock_analyzer.analysis.scoring import FundamentalAnalysis, TechnicalScore
 from stock_analyzer.storage import SettingsManager
+from stock_analyzer.utils import format_debt_equity
 
 # ---------- AI ----------
 def llm_complete(settings, system, prompt, max_tokens=1024):
@@ -49,6 +52,78 @@ def llm_complete(settings, system, prompt, max_tokens=1024):
     if not text:
         raise RuntimeError("the model returned no text - try another model name in Settings")
     return text
+
+def chat_answer(question, ticker, info, data, news, settings, scores=None):
+    """The Chat tab's answer for one question about the analysed stock.
+    scores: single_stock_scores() output - the Score tab's own numbers (sector
+    rules, coverage, 1y window); without it a plain score is computed. The
+    chosen cloud provider answers when ITS key is set, else the local rules."""
+    info, news, settings = info or {}, news or [], settings or {}
+    if scores:
+        f_pct, t_pct, f_details = scores["f_used"], scores["t"][2], scores["f"][3]
+        r_details, beta_val = scores["r"][3], scores["beta"]
+    else:
+        f_pct, f_details = FundamentalAnalysis.get_score(info)[2:4]
+        t_pct = TechnicalScore.get_score(data)[2]
+        r_details, beta_val = [], info.get("beta")
+    q = question.lower()
+    # whole WORDS: 'up' also sat inside 'support' and 'group'
+    words = set(re.findall(r"[a-z']+", q))
+    # the chosen provider needs ITS OWN key - 'openai' + only a Gemini key
+    # used to silently call Gemini (and the reverse sent None)
+    prov = settings.get("ai_provider")
+    if (prov == "openai" and settings.get("openai_key")) or (prov == "gemini" and settings.get("gemini_key")):
+        try:
+            # same context for both providers (Gemini used to get a one-line
+            # prompt without the news)
+            ctx = (f"Stock {ticker}. Fundamental score {f_pct:.0f}/100, "
+                   f"Technical score {t_pct:.0f}/100. Recent headlines: "
+                   + "; ".join(n.get("title", "") for n in news[:5]))
+            return llm_complete(
+                settings,
+                "You are a careful stock analyst. Answer in under 150 words, describe the "
+                "evidence neutrally and never give buy, sell or hold recommendations.",
+                ctx + "\n\nQuestion: " + question)
+        except Exception as e:
+            return f"LLM error: {e}"
+    if words & {"buy", "strong", "strength", "good", "invest", "score", "rating"}:
+        if f_pct >= 70 and t_pct >= 70:
+            mood = "Both scores are strong"
+        elif f_pct >= 50 or t_pct >= 50:
+            mood = "Mixed picture"
+        else:
+            mood = "Both scores are weak"
+        return (f"{mood} - Fundamental {f_pct:.0f}%, Technical {t_pct:.0f}%. See the Score "
+                "tab for the full breakdown. This is a model score, not a recommendation.")
+    if words & {"overvalued", "undervalued", "valuation", "valued", "cheap",
+                "expensive", "pe", "p/e"} or "p/e" in q:
+        # 'Is it overvalued?' is a Quick button - it used to fall through to
+        # the generic 'Key stats' line
+        val = [(m, v, sig) for m, v, sig, _ in f_details if m in ("P/E Ratio", "P/B Ratio", "PEG Ratio")]
+        if val:
+            return ("Valuation checks:\n"
+                    + "\n".join(f"* {m}: {v} - {sig}" for m, v, sig in val)
+                    + "\nJudged against this stock's sector rules (see the Score tab). "
+                      "A model reading, not a recommendation.")
+        return ("No valuation ratios (P/E, P/B, PEG) are available for "
+                f"{ticker} right now - the data source did not supply them.")
+    if "sell" in words:
+        rsi = TechnicalIndicators.RSI(data).iloc[-1]
+        if rsi > 70:
+            return f"RSI shows OVERBOUGHT at {rsi:.1f} - short-term sell signal. Not financial advice."
+        if rsi < 30:
+            return f"RSI shows OVERSOLD at {rsi:.1f} - selling here may be late. Not financial advice."
+        return f"RSI is neutral at {rsi:.1f} - no urgent sell signal. Not financial advice."
+    if words & {"why", "moving", "move", "moved", "up", "down", "news"}:
+        return "Recent news headlines:\n" + "\n".join(f"* {n.get('title', '')}" for n in news[:5])
+    if words & {"risk", "risks", "risky", "safe", "safety", "volatile", "volatility"}:
+        beta_txt = f"{float(beta_val):.2f}" if isinstance(beta_val, (int, float)) else "N/A"
+        lines = [f"Beta: {beta_txt} (1.0 = market risk, above 1 = more volatile)"]
+        lines += [f"{m}: {v} - {sig}" for m, v, sig, _ in r_details]
+        lines.append(f"Debt/Equity: {format_debt_equity(info.get('debtToEquity'))}")
+        return "\n".join("* " + ln for ln in lines) + "\nNot financial advice."
+    return (f"Key stats for {ticker}: Fundamental {f_pct:.0f}/100, Technical {t_pct:.0f}/100.\n"
+            "For a smarter answer, set up Gemini or OpenAI in Settings.")
 
 class AISummarizer:
     # Finance-headline lexicon (in the spirit of Loughran-McDonald): only words

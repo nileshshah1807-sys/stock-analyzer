@@ -14,13 +14,12 @@ import pandas as pd
 import pytest
 from pypdf import PdfReader
 
-from stock_analyzer import config
+from stock_analyzer import config, pipeline
 from stock_analyzer.analysis.scoring import (BetaScore, FundamentalAnalysis, MomentumScore, RiskScore,
                                              TechnicalScore)
 from stock_analyzer.config import APP_NAME, APP_VERSION, APP_VERSION_NUM
 from stock_analyzer.reports import ReportsMixin
 from stock_analyzer.theme import Theme
-from stock_analyzer.ui import analysis as ui_analysis
 from stock_analyzer.ui.analysis import AnalysisMixin
 from stock_analyzer.ui.app import StockAnalyzerApp
 
@@ -51,7 +50,7 @@ class ReportHarness(ReportsMixin):
 
 @pytest.fixture
 def harness(tmp_path, monkeypatch):
-    monkeypatch.setattr(ui_analysis, "CACHE_DIR", str(tmp_path))     # no saved sector medians
+    monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path))     # no saved sector medians
     return ReportHarness()
 
 

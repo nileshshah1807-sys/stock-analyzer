@@ -87,16 +87,10 @@ class OrdersMixin:
                     self._isin_cross = build_isin_cross_map(load_symbol_master_cache())
                 except Exception:
                     self._isin_cross = {}
-            out = fetch_business_orders(ticker, getattr(self, "_isin_cross", None) or {})
+            out = fetch_business_orders(ticker, getattr(self, "_isin_cross", None) or {},
+                                        meta=(getattr(self, "ticker_db", {}) or {}).get(ticker))
         except Exception:
             out = {}
-        # market-cap fallback: the local ticker_db (BSE master mcap is crores)
-        if out and not out.get("market_cap"):
-            meta = (getattr(self, "ticker_db", {}) or {}).get(ticker, {}) or {}
-            if meta.get("mcap") and ticker.endswith((".NS", ".BO")):
-                out["market_cap"] = float(meta["mcap"]) * 1e7
-            if not out.get("company") and meta.get("name"):
-                out["company"] = meta["name"]
         self.after(0, lambda o=out, t=ticker: self._render_business_orders(t, o))
     def _render_business_orders(self, ticker, bo):
         for w in self.bo_results.winfo_children():

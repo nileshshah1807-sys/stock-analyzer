@@ -1,7 +1,6 @@
 """PDF report generation (single stock + Daily Top 20)."""
 from __future__ import annotations
 from datetime import datetime
-from tkinter import filedialog, messagebox
 import numpy as np
 import os
 import matplotlib.pyplot as plt
@@ -31,6 +30,7 @@ class ReportsMixin:
     """PDF / CSV report generation (runs in worker threads - GUI-free figures)."""
     # ---- Export ----
     def export_report(self):
+        from tkinter import filedialog, messagebox   # here, not at the top: the web server has no Tk
         if self.current_data is None:
             messagebox.showwarning("Warning", "Analyze a stock first!")
             return

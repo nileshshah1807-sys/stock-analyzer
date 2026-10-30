@@ -272,7 +272,8 @@ def fetch_yahoo_quote_summary(ticker):
             info["marketCap"] = v
     for key, node in (("longName", pr.get("longName")), ("shortName", pr.get("shortName")),
                       ("sector", ap.get("sector")), ("industry", ap.get("industry")),
-                      ("country", ap.get("country"))):
+                      ("country", ap.get("country")),
+                      ("longBusinessSummary", ap.get("longBusinessSummary"))):
         if node:
             info[key] = str(node)
     v = num(pr.get("regularMarketPrice"))

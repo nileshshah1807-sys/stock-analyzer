@@ -109,11 +109,10 @@ def test_tab_click_autoloads_current_stock_once():
 
 
 def test_us_history_loads_without_button(monkeypatch):
-    import stock_analyzer.ui.shareholding_tab as tab
     seen, rendered = {}, []
-    monkeypatch.setattr(tab, "fetch_us_13f_history",
+    monkeypatch.setattr(shareholding, "fetch_us_13f_history",
                         lambda t, names, max_managers=8: seen.update(names=names) or {"cusip": "67066G104"})
-    monkeypatch.setattr(tab, "fetch_us_fund_1y", lambda cusip, names: seen.update(cusip=cusip, funds=names) or {"F": 1})
+    monkeypatch.setattr(shareholding, "fetch_us_fund_1y", lambda cusip, names: seen.update(cusip=cusip, funds=names) or {"F": 1})
     fake = types.SimpleNamespace(after=lambda ms, fn: fn(), _sh_req="NVDA",
                                  _render_shareholding=lambda t, k, o: rendered.append(o))
     ow = {"institutions": [{"name": "Blackrock"}], "funds": [{"name": "Vanguard TSM"}]}

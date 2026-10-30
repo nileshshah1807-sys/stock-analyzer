@@ -10,7 +10,8 @@ APP_VERSION_NUM = "3.5.2"   # the ONE place the version lives (sidebar, PDFs, ba
 
 APP_VERSION = f"{APP_NAME} v{APP_VERSION_NUM}"
 
-CACHE_DIR = os.path.join(os.path.expanduser("~"), ".stock_analyzer_cache")
+# STOCK_ANALYZER_CACHE: the web server (/tmp) and the nightly job (web_data/) keep it elsewhere
+CACHE_DIR = os.environ.get("STOCK_ANALYZER_CACHE") or os.path.join(os.path.expanduser("~"), ".stock_analyzer_cache")
 os.makedirs(CACHE_DIR, exist_ok=True)
 
 CACHE_TTL = 4 * 3600

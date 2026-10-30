@@ -1,0 +1,6 @@
+# not part of the website
+dist/
+uploads/
+tests/
+**/__pycache__/
+*.pyc

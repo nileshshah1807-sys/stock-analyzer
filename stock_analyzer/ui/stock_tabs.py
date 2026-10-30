@@ -4,15 +4,13 @@ import customtkinter as ctk
 import pandas as pd
 import threading
 import webbrowser
-from stock_analyzer.analysis.indicators import TechnicalIndicators
 from stock_analyzer.analysis.scoring import FundamentalAnalysis
 from stock_analyzer.config import APP_VERSION_NUM, RATING_NEUTRAL, RATING_POSITIVE, RATING_STRONG
+from stock_analyzer.pipeline import overview_cards, pe_basis_note, technical_summary
 from stock_analyzer.sources.news import NewsFetcher
 from stock_analyzer.theme import Theme
 from stock_analyzer.ui.widgets import page_heading
-from stock_analyzer.utils import (
-    _fmt_market_cap, _fmt_money, _safe_num, build_overview_price_cards, currency_symbol,
-    format_metric, format_number)
+from stock_analyzer.utils import format_metric
 
 class StockTabsMixin:
     """Overview, Fundamental, Technical, Score and News tabs."""
@@ -66,23 +64,13 @@ class StockTabsMixin:
         # Live quote fields (nseindia.com / bseindia.com / Yahoo) win over the
         # history frame; the frame itself is used NaN-safe (batch downloads
         # carry a trailing all-NaN row for non-trading final dates).
-        sym = currency_symbol(self.current_ticker)
-        pc = build_overview_price_cards(data, info, sym)
-        color = Theme.GREEN if pc["change_val"] >= 0 else Theme.RED
+        cards, change_val = overview_cards(data, info, self.current_ticker)
         grid = ctk.CTkFrame(tab, fg_color="transparent")
         grid.pack(fill="x", padx=10, pady=5)
         grid.grid_columnconfigure((0, 1, 2, 3), weight=1)
-        h52 = info.get("fiftyTwoWeekHigh")
-        l52 = info.get("fiftyTwoWeekLow")
-        cards = [("Current Price", pc["price"], Theme.TEXT),
-                 ("Change", pc["change"], color),
-                 ("Day High", pc["dayHigh"], Theme.GREEN),
-                 ("Day Low", pc["dayLow"], Theme.RED),
-                 ("Volume", pc["volume"], Theme.BLUE),
-                 ("52W High", _fmt_money(h52, sym) if _safe_num(h52) is not None else "N/A", Theme.GREEN),
-                 ("52W Low", _fmt_money(l52, sym) if _safe_num(l52) is not None else "N/A", Theme.RED),
-                 ("Market Cap", _fmt_market_cap(info.get("marketCap"), True) if sym == "Rs"
-                  else format_number(info.get("marketCap"), sym), Theme.YELLOW)]
+        colors = (Theme.TEXT, Theme.GREEN if change_val >= 0 else Theme.RED, Theme.GREEN, Theme.RED,
+                  Theme.BLUE, Theme.GREEN, Theme.RED, Theme.YELLOW)
+        cards = [(label, val, clr) for (label, val), clr in zip(cards, colors)]
         for i, (label, val, clr) in enumerate(cards):
             c = ctk.CTkFrame(grid)
             c.grid(row=i // 4, column=i % 4, padx=5, pady=5, sticky="nsew")
@@ -99,18 +87,7 @@ class StockTabsMixin:
             txt.configure(state="disabled")
     # ---- Fundamental ----
     def _pe_basis_note(self):
-        """One line naming the source of the P/E being scored and what the
-        other sources report ('' when the stock has a single P/E source)."""
-        info = self.current_info or {}
-        src = info.get("peSource")
-        if not src or _safe_num(info.get("trailingPE")) is None:
-            return ""
-        note = f"P/E used: {float(info['trailingPE']):.2f} - {src}"
-        refs = info.get("peReferences") or {}
-        if refs:
-            note += "   |   other sources: " + ",  ".join(
-                f"{lab} {float(v):.2f}" for lab, v in refs.items() if _safe_num(v) is not None)
-        return note
+        return pe_basis_note(self.current_info)
     def update_fundamental(self):
         tab = self._clear_tab("Fundamental")
         page_heading(tab, "FUNDAMENTAL", f"Fundamental Analysis - {self.current_ticker}", accent=Theme.GREEN)
@@ -153,36 +130,17 @@ class StockTabsMixin:
             return
         scroll = ctk.CTkScrollableFrame(tab)
         scroll.pack(fill="both", expand=True)
-        data = self.current_data
+        ts = technical_summary(self.current_data)
         card = ctk.CTkFrame(scroll)
         card.pack(fill="x", padx=10, pady=6)
         ctk.CTkLabel(card, text="Moving Averages", font=ctk.CTkFont(size=14, weight="bold"), text_color=Theme.ACCENT).pack(anchor="w", padx=12, pady=8)
-        close = data["Close"].iloc[-1]
-        for p in [10, 20, 50, 100, 200]:
-            if len(data) >= p:
-                sma = TechnicalIndicators.SMA(data, p).iloc[-1]
-                sig = "price above" if close > sma else "price below"
-                clr = Theme.GREEN if close > sma else Theme.RED
-                ctk.CTkLabel(card, text=f"SMA {p:3d}: {sma:.2f}   {sig}", text_color=clr, anchor="w").pack(anchor="w", padx=20)
+        for p, sma, above in ts["sma"]:
+            ctk.CTkLabel(card, text=f"SMA {p:3d}: {sma:.2f}   {'price above' if above else 'price below'}",
+                         text_color=Theme.GREEN if above else Theme.RED, anchor="w").pack(anchor="w", padx=20)
         card2 = ctk.CTkFrame(scroll)
         card2.pack(fill="x", padx=10, pady=6)
         ctk.CTkLabel(card2, text="Oscillators", font=ctk.CTkFont(size=14, weight="bold"), text_color=Theme.ACCENT).pack(anchor="w", padx=12, pady=8)
-        rsi = TechnicalIndicators.RSI(data).iloc[-1]
-        macd_l, sig_l, _ = TechnicalIndicators.MACD(data)
-        rows = [("RSI", f"{rsi:.1f}", "Oversold" if rsi < 30 else "Overbought" if rsi > 70 else "Neutral"),
-                ("MACD", f"{macd_l.iloc[-1]:.2f}", "Bullish" if macd_l.iloc[-1] > sig_l.iloc[-1] else "Bearish")]
-        close_only = TechnicalIndicators.is_close_only(data)
-        if close_only:
-            # High = Low = Close: these would print confident-looking garbage
-            rows += [(nm, "n/a", "needs intraday high/low")
-                     for nm in ("Stoch %K", "Williams %R", "CCI", "ATR (Volatility)")]
-        else:
-            k, d = TechnicalIndicators.Stochastic(data)
-            atr = TechnicalIndicators.ATR(data).iloc[-1]
-            rows += [("Stoch %K", f"{k.iloc[-1]:.1f}", ""),
-                     ("Williams %R", f"{TechnicalIndicators.Williams_R(data).iloc[-1]:.1f}", ""),
-                     ("CCI", f"{TechnicalIndicators.CCI(data).iloc[-1]:.1f}", ""),
-                     ("ATR (Volatility)", f"{atr:.2f}", "")]
+        rows, close_only = ts["osc"], ts["close_only"]
         for name, val, txt in rows:
             ctk.CTkLabel(card2, text=f"{name:18s} {val:>10s}  {txt}", anchor="w", font=ctk.CTkFont(family="Consolas")).pack(anchor="w", padx=20)
         if close_only:

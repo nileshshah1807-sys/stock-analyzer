@@ -2,15 +2,12 @@
 from __future__ import annotations
 import customtkinter as ctk
 from tkinter import messagebox
-import re
 import threading
 import tkinter as tk
-from stock_analyzer.ai import AISummarizer, llm_complete
-from stock_analyzer.analysis.indicators import TechnicalIndicators
-from stock_analyzer.analysis.scoring import FundamentalAnalysis, TechnicalScore
+from stock_analyzer.ai import AISummarizer, chat_answer
 from stock_analyzer.theme import Theme
 from stock_analyzer.ui.widgets import page_heading
-from stock_analyzer.utils import _clean_price_frame, format_debt_equity, live_price_numbers
+from stock_analyzer.utils import _clean_price_frame, live_price_numbers
 
 class AssistantMixin:
     """AI Summary and Chat tabs."""
@@ -110,81 +107,12 @@ class AssistantMixin:
         typing.pack(anchor="w", padx=10, pady=4)
         def worker():
             try:
-                # the Score tab's own numbers (sector rules, coverage, 1y window)
-                # - the chat used to quote a second, different pair of scores
                 try:
                     sc = self._single_stock_scores()
-                    f_pct, t_pct, f_details = sc["f_used"], sc["t"][2], sc["f"][3]
-                    r_details, beta_val = sc["r"][3], sc["beta"]
                 except Exception:
-                    f_pct, f_details = FundamentalAnalysis.get_score(self.current_info or {})[2:4]
-                    t_pct = TechnicalScore.get_score(self.current_data)[2]
-                    r_details, beta_val = [], (self.current_info or {}).get("beta")
-                q = question.lower()
-                # whole WORDS: 'up' also sat inside 'support' and 'group'
-                words = set(re.findall(r"[a-z']+", q))
-                # the chosen provider needs ITS OWN key - 'openai' + only a Gemini
-                # key used to silently call Gemini (and the reverse sent None)
-                prov = self.settings.get("ai_provider")
-                use_llm = (prov == "openai" and self.settings.get("openai_key")) or \
-                          (prov == "gemini" and self.settings.get("gemini_key"))
-                if use_llm:
-                    try:
-                        # same context for both providers (Gemini used to get a
-                        # one-line prompt without the news)
-                        ctx = (f"Stock {self.current_ticker}. Fundamental score {f_pct:.0f}/100, "
-                               f"Technical score {t_pct:.0f}/100. Recent headlines: "
-                               + "; ".join(n.get("title", "") for n in (self.current_news or [])[:5]))
-                        answer = llm_complete(
-                            self.settings,
-                            "You are a careful stock analyst. Answer in under 150 words, describe the "
-                            "evidence neutrally and never give buy, sell or hold recommendations.",
-                            ctx + "\n\nQuestion: " + question)
-                    except Exception as e:
-                        answer = f"LLM error: {e}"
-                else:
-                    if words & {"buy", "strong", "strength", "good", "invest", "score", "rating"}:
-                        if f_pct >= 70 and t_pct >= 70:
-                            mood = "Both scores are strong"
-                        elif f_pct >= 50 or t_pct >= 50:
-                            mood = "Mixed picture"
-                        else:
-                            mood = "Both scores are weak"
-                        answer = (f"{mood} - Fundamental {f_pct:.0f}%, Technical {t_pct:.0f}%. See the Score "
-                                  "tab for the full breakdown. This is a model score, not a recommendation.")
-                    elif words & {"overvalued", "undervalued", "valuation", "valued", "cheap",
-                                  "expensive", "pe", "p/e"} or "p/e" in q:
-                        # 'Is it overvalued?' is a Quick button - it used to
-                        # fall through to the generic 'Key stats' line
-                        val = [(m, v, sig) for m, v, sig, _ in f_details
-                               if m in ("P/E Ratio", "P/B Ratio", "PEG Ratio")]
-                        if val:
-                            answer = ("Valuation checks:\n"
-                                      + "\n".join(f"* {m}: {v} - {sig}" for m, v, sig in val)
-                                      + "\nJudged against this stock's sector rules (see the Score tab). "
-                                        "A model reading, not a recommendation.")
-                        else:
-                            answer = ("No valuation ratios (P/E, P/B, PEG) are available for "
-                                      f"{self.current_ticker} right now - the data source did not supply them.")
-                    elif "sell" in words:
-                        rsi = TechnicalIndicators.RSI(self.current_data).iloc[-1]
-                        if rsi > 70:
-                            answer = f"RSI shows OVERBOUGHT at {rsi:.1f} - short-term sell signal. Not financial advice."
-                        elif rsi < 30:
-                            answer = f"RSI shows OVERSOLD at {rsi:.1f} - selling here may be late. Not financial advice."
-                        else:
-                            answer = f"RSI is neutral at {rsi:.1f} - no urgent sell signal. Not financial advice."
-                    elif words & {"why", "moving", "move", "moved", "up", "down", "news"}:
-                        answer = "Recent news headlines:\n" + "\n".join(f"* {n.get('title', '')}" for n in (self.current_news or [])[:5])
-                    elif words & {"risk", "risks", "risky", "safe", "safety", "volatile", "volatility"}:
-                        info = self.current_info or {}
-                        beta_txt = f"{float(beta_val):.2f}" if isinstance(beta_val, (int, float)) else "N/A"
-                        lines = [f"Beta: {beta_txt} (1.0 = market risk, above 1 = more volatile)"]
-                        lines += [f"{m}: {v} - {sig}" for m, v, sig, _ in r_details]
-                        lines.append(f"Debt/Equity: {format_debt_equity(info.get('debtToEquity'))}")
-                        answer = "\n".join("* " + ln for ln in lines) + "\nNot financial advice."
-                    else:
-                        answer = f"Key stats for {self.current_ticker}: Fundamental {f_pct:.0f}/100, Technical {t_pct:.0f}/100.\nFor a smarter answer, set up Gemini or OpenAI in Settings."
+                    sc = None
+                answer = chat_answer(question, self.current_ticker, self.current_info, self.current_data,
+                                     self.current_news, self.settings, sc)
             except Exception as e:
                 answer = f"Error: {e}"
             self.after(0, lambda: self._chat_receive(answer, typing))

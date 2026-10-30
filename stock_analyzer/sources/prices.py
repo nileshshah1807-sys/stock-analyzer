@@ -156,3 +156,30 @@ def enrich_indian_info(ticker, info, cross=None):
         if v is not None:
             out[k] = v
     return out
+
+def fetch_watchlist_quotes(tickers, cross=None):
+    """Live (price, change %) per ticker for a watchlist: ONE Yahoo v7 bulk
+    request covers the US rows, Indian rows (and any US row the bulk call
+    missed) read fetch_live_price_snapshot - nseindia.com / bseindia.com
+    first. Tickers with no price are left out."""
+    quotes = {}
+    us = [t for t in tickers if not t.endswith((".NS", ".BO"))]
+    if us:
+        try:
+            for t, inf in (fetch_yahoo_quotes_batch(us) or {}).items():
+                p = _safe_num(inf.get("currentPrice"))
+                if p is not None:
+                    quotes[t] = (p, _safe_num(inf.get("regularMarketChangePercent")))
+        except Exception:
+            pass
+    for t in tickers:
+        if t in quotes:
+            continue
+        try:
+            snap = fetch_live_price_snapshot(t, cross)
+        except Exception:
+            snap = {}
+        p = _safe_num((snap or {}).get("regularMarketPrice"))
+        if p is not None:
+            quotes[t] = (p, _safe_num((snap or {}).get("regularMarketChangePercent")))
+    return quotes

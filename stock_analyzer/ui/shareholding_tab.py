@@ -1,13 +1,12 @@
 """Shareholding tab: India pattern table, US ownership + 13F / N-PORT 1-year history."""
 from __future__ import annotations
 import customtkinter as ctk
-import datetime
 import threading
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources.exchanges import build_isin_cross_map, load_symbol_master_cache
 from stock_analyzer.sources.sec import SEC_CONTACT
 from stock_analyzer.sources.shareholding import (
-    fetch_shareholding_india, fetch_shareholding_us, fetch_us_13f_history, fetch_us_fund_1y)
+    fetch_shareholding_india, fetch_shareholding_us, fetch_us_holder_history, us_one_year)
 from stock_analyzer.theme import Theme
 from stock_analyzer.ui.widgets import page_heading
 
@@ -104,18 +103,10 @@ class ShareholdingMixin:
         """1-year holder history, loaded with the tab (was a separate button):
         institutions from SEC 13F, mutual funds / ETFs from SEC N-PORT. Runs on
         the fetch thread, then re-renders the US view with the 1Y columns."""
-        names = [h.get("name") for h in (ow.get("institutions") or []) if h.get("name")]
-        try:
-            h13f = fetch_us_13f_history(ticker, names, max_managers=8) or {}
-        except Exception:
-            h13f = {}
-        try:
-            hfund = fetch_us_fund_1y(h13f.get("cusip"), [h.get("name") for h in ow.get("funds") or []])
-        except Exception:
-            hfund = {}
+        hist = fetch_us_holder_history(ticker, ow)
         def show():
             if getattr(self, "_sh_req", ticker) == ticker:   # user hasn't moved on to another ticker
-                self._render_shareholding(ticker, "US", dict(ow, h13f=h13f, hfund=hfund))
+                self._render_shareholding(ticker, "US", dict(ow, **hist))
         self.after(0, show)
     def _render_shareholding(self, ticker, kind, out):
         for w in self.sh_results.winfo_children():
@@ -221,27 +212,8 @@ class ShareholdingMixin:
         self.sh_status_var.set(
             f"{ticker} | source: Yahoo Finance (13F institutional ownership, latest reported quarters)")
         loading = "h13f" not in ow          # 1Y history still on its way (see _shareholding_us_history)
-        # 1Y pairs (shares now, shares a year earlier); funds also carry a span
-        # label when their filing history is shorter than a year
-        inst_1y, inst_by_cik = {}, {}
-        for h in (ow.get("h13f") or {}).get("holders") or []:
-            q = h.get("quarters") or {}
-            p = max(q) if q else None
-            pair = ((q[p].get("shares"), (q.get(f"{int(p[:4]) - 1}{p[4:]}") or {}).get("shares"))
-                    if p else (None, None))
-            inst_1y[h.get("name")] = pair
-            inst_by_cik[h.get("cik")] = pair   # two Yahoo names can map to one filer: count it once
-        fund_1y, fund_full = {}, []
-        for nm, f in (ow.get("hfund") or {}).items():
-            span = ""
-            try:
-                days = (datetime.date.fromisoformat(f["date"]) - datetime.date.fromisoformat(f["prior_date"])).days
-                span = f" ({round(days / 30.4)}M)" if days < 330 else ""
-            except Exception:
-                pass
-            fund_1y[nm] = (f.get("shares"), f.get("prior_shares"), span)
-            if not span:
-                fund_full.append((f.get("shares"), f.get("prior_shares")))
+        y = us_one_year(ow)   # (shares now, a year earlier) per holder + combined totals
+        inst_1y, fund_1y = y["inst"], y["funds"]
         def chg(now, then, span="", new_if_missing=False):
             """(text, colour) for a 1Y share-count change."""
             if loading:
@@ -252,9 +224,6 @@ class ShareholdingMixin:
                 return ("new", Theme.GREEN) if new_if_missing else ("n/a", Theme.TEXT_MUTED)
             d = (now / then - 1) * 100
             return f"{d:+.1f}%{span}", Theme.GREEN if d > 0.05 else Theme.RED if d < -0.05 else Theme.TEXT_MUTED
-        def combined(pairs):
-            both = [(a, b) for a, b in pairs if a and b]
-            return chg(sum(a for a, _ in both), sum(b for _, b in both)) if both else chg(None, None)
         try:
             d = float(ow["insiders_1y"].rstrip("%"))
             ins_chg = ow["insiders_1y"], Theme.GREEN if d > 0 else Theme.RED if d < 0 else Theme.TEXT_MUTED
@@ -274,11 +243,11 @@ class ShareholdingMixin:
                 ("Insiders / Promoter-class held", ow.get("insiders_pct"), Theme.YELLOW,
                  ins_chg, "open-market buys minus sells (Yahoo insider transactions)"),
                 ("Institutions held", ow.get("institutions_pct"), Theme.BLUE,
-                 combined(inst_by_cik.values()), "top institutions combined, shares (SEC 13F)"),
+                 chg(*y["inst_total"]), "top institutions combined, shares (SEC 13F)"),
                 ("Institutions (float)", ow.get("float_inst_pct"), Theme.BLUE, None, ""),
                 ("Institutions count", ow.get("institutions_count"), Theme.TEXT_MUTED, None, ""),
                 ("Top 10 mutual funds / ETFs held", f"{fund_sum:.2f}%" if fund_sum else None, Theme.GREEN,
-                 combined(fund_full), "top funds combined, shares (SEC N-PORT)")]:
+                 chg(*y["funds_total"]), "top funds combined, shares (SEC N-PORT)")]:
             if not val:
                 continue
             r = ctk.CTkFrame(grid, fg_color="transparent")

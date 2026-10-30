@@ -4,3 +4,5 @@
 pytest>=9.0
 pyinstaller>=6.22
 pyflakes>=4.0
+httpx>=0.28               # FastAPI test client (tests/test_web.py)
+uvicorn>=0.40             # local website preview: python scripts/dev_server.py

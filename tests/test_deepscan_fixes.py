@@ -248,8 +248,8 @@ def _ask(app, q):
 
 @gui
 def test_chat_answers_the_valuation_quick_question(bare_app, tmp_path, monkeypatch):
-    from stock_analyzer.ui import analysis as ui_analysis
-    monkeypatch.setattr(ui_analysis, "CACHE_DIR", str(tmp_path))
+    from stock_analyzer import pipeline
+    monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path))
     _chat(bare_app, {"trailingPE": 30.0, "priceToBook": 2.0, "pegRatio": 0.8, "sector": "Technology"})
     ans = _ask(bare_app, "Is it overvalued?")
     assert ans.startswith("Valuation checks") and "P/E Ratio: 30.00 - Fair" in ans, ans
@@ -264,8 +264,8 @@ def test_chat_answers_the_valuation_quick_question(bare_app, tmp_path, monkeypat
 
 @gui
 def test_chat_quotes_the_score_tab_numbers(bare_app, tmp_path, monkeypatch):
-    from stock_analyzer.ui import analysis as ui_analysis
-    monkeypatch.setattr(ui_analysis, "CACHE_DIR", str(tmp_path))
+    from stock_analyzer import pipeline
+    monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path))
     # a bank: sector rules + coverage change the fundamental score a lot
     _chat(bare_app, {"trailingPE": 11, "priceToBook": 1.4, "returnOnEquity": 0.16, "debtToEquity": 900,
                      "industry": "Banks - Diversified"})
@@ -384,8 +384,8 @@ def test_home_refresh_runs_one_scan_at_a_time(bare_app, monkeypatch):
 def test_pdf_wraps_a_one_paragraph_ai_summary(tmp_path, monkeypatch):
     from stock_analyzer import reports
     from test_reports import ReportHarness, _demo_info, _frame, run_in_worker
-    from stock_analyzer.ui import analysis as ui_analysis
-    monkeypatch.setattr(ui_analysis, "CACHE_DIR", str(tmp_path))
+    from stock_analyzer import pipeline
+    monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path))
     paragraph = ("The news mood is cautiously positive as the company reported orders above expectations. " * 12).strip()
     monkeypatch.setattr(reports.AISummarizer, "summarize", staticmethod(lambda *a, **k: paragraph))
     h = ReportHarness()

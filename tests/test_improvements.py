@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 from pypdf import PdfReader
 
-from stock_analyzer import config, scan_store, scanner, utils
+from stock_analyzer import config, pipeline, scan_store, scanner, utils
 from stock_analyzer.analysis import backtest
 from stock_analyzer.analysis.scoring import FundamentalAnalysis
 from stock_analyzer.sources import exchanges, india, market
@@ -62,7 +62,7 @@ def test_live_price_numbers_prefer_the_quote():
 
 def test_pdf_cover_shows_the_live_quote_and_indian_formats(tmp_path, monkeypatch):
     from test_reports import ReportHarness, _demo_info, _frame, run_in_worker
-    monkeypatch.setattr(ui_analysis, "CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path))
     h = ReportHarness()
     frame = _frame()
     last = float(frame["Close"].iloc[-1])
@@ -127,7 +127,7 @@ def test_scan_leader_gets_the_unified_pe(monkeypatch, tmp_path):
 
 @gui
 def test_fundamental_tab_names_the_pe_source(bare_app, tmp_path, monkeypatch):
-    monkeypatch.setattr(ui_analysis, "CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path))
     app = bare_app
     app.tabs = ctk.CTkTabview(app)
     for t in ("Fundamental", "Overview"):
@@ -179,11 +179,11 @@ def test_stock_load_fetches_its_sources_side_by_side(bare_app, monkeypatch, tmp_
             return result
         return run
     frame = make_frame(np.linspace(100, 130, 260))
-    monkeypatch.setattr(ui_analysis, "fetch_price_history", timed("history", frame))
-    monkeypatch.setattr(ui_analysis, "yf", types.SimpleNamespace(Ticker=lambda t: types.SimpleNamespace(info={})))
-    monkeypatch.setattr(ui_analysis, "enrich_indian_info", timed("fundamentals", {"longName": "Demo", "trailingPE": 20.0}))
-    monkeypatch.setattr(ui_analysis.NewsFetcher, "get_news", staticmethod(timed("news", [{"title": "x"}])))
-    monkeypatch.setattr(ui_analysis, "nse_holidays", lambda fetch=False: None)
+    monkeypatch.setattr(pipeline, "fetch_price_history", timed("history", frame))
+    monkeypatch.setattr(pipeline, "yf", types.SimpleNamespace(Ticker=lambda t: types.SimpleNamespace(info={})))
+    monkeypatch.setattr(pipeline, "enrich_indian_info", timed("fundamentals", {"longName": "Demo", "trailingPE": 20.0}))
+    monkeypatch.setattr(pipeline.NewsFetcher, "get_news", staticmethod(timed("news", [{"title": "x"}])))
+    monkeypatch.setattr(pipeline, "nse_holidays", lambda fetch=False: None)
     monkeypatch.setattr(ui_analysis, "build_isin_cross_map", lambda m: {"nse_to_bse": {}})
     monkeypatch.setattr(ui_analysis.DataCache, "CACHE_DIR", str(tmp_path))
     app.period_var = ctk.StringVar(value="1y")

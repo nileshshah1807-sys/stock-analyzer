@@ -19,6 +19,7 @@ Desktop stock analyzer for US and Indian (NSE/BSE) markets. It has 13 tabs, incl
 |---|---|
 | Windows app (no Python needed) | double-click `dist\DrNileshShah-StockAnalyzer.exe` |
 | From source | `python stock_analyzer_pro_v3_5_1.fixed.py` or `python -m stock_analyzer` |
+| Website on this PC | `python scripts/dev_server.py`, then open http://127.0.0.1:8000 (`PORT=8765` for another port) |
 
 First-time setup for running from source: `python -m pip install -r requirements.txt`.
 The `openai` and `google-genai` packages are optional. Without them, or without an API key, the AI Summary and Chat tabs use the built-in local engine.
@@ -38,11 +39,36 @@ stock_analyzer/
                      news, market, calendars
   analysis/          indicators, scoring (fundamental / technical / momentum / risk / beta), forecast,
                      backtest (score replay + track record)
+  pipeline.py        loading and scoring one stock without a window (shared by the app and the website)
   ui/                app.py (main window) + one module per tab or area
+  web/api.py         the website's API (FastAPI)
+public/              the website's pages (index.html, app.js, style.css - no build step)
+app.py               Vercel entry point for the website
+web_data/            the website's shared data, refreshed every weekday night
+scripts/             nightly.py (the nightly scan), dev_server.py (website preview)
 tests/               automated tests (pytest)
 ```
 
 The window class is assembled from one "mixin" per tab (`ui/app.py`). To change a tab, open its module under `ui/`. To change where data comes from, open the matching module under `sources/`.
+
+## The website (Vercel)
+
+The same 13 tabs run as a public website with no sign-in. The Python API (`stock_analyzer/web/api.py`) reuses the app's data sources and scoring; the pages in `public/` only fetch and draw.
+
+| Part | Where it runs |
+|---|---|
+| Pages | Vercel's CDN serves `public/` |
+| API (`/api/...`) | one Vercel Function, Mumbai region (`vercel.json`). Answers are cached at the CDN, so many visitors share one data fetch. |
+| Daily Top 20 and score back-test | GitHub Actions every weekday 22:30 UTC (`.github/workflows/nightly.yml` runs `scripts/nightly.py`). A full scan takes about 20 minutes, longer than a Vercel request may run (5 minutes). The job commits `web_data/` and Vercel redeploys. "Run workflow" on GitHub starts one by hand. |
+| Watchlist, settings, a visitor's AI key | the visitor's own browser (localStorage). A key is sent only with that visitor's AI requests and never stored on the server. |
+
+Vercel setting to add once (Project → Settings → Environment Variables): `SEC_CONTACT` = `Your Name you@example.com`. SEC asks every request to name a contact (Shareholding 13F/N-PORT history, US backlog).
+
+Good to know:
+
+- nseindia.com and bseindia.com sometimes refuse cloud servers. The app then uses its fallbacks (Yahoo for prices, screener.in / stockscans for fundamentals and orders); the freshness line on the Overview names the source that answered.
+- The first visit to a US stock's Shareholding history takes 20-50 seconds (SEC filings); it is then cached for 12 hours.
+- Vercel's free plan is for non-commercial use, and the data providers' terms apply to a public site.
 
 ## Where the Indian data comes from
 

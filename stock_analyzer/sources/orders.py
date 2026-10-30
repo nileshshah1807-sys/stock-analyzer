@@ -960,10 +960,11 @@ def fetch_us_backlog(ticker):
     out["backlog"] = rows[:6]
     return out
 
-def fetch_business_orders(ticker, cross=None, days_back=120):
+def fetch_business_orders(ticker, cross=None, days_back=120, meta=None):
     """Orchestrator for the Business Orders tab: India announces order wins
     (bseindia/nseindia), the US discloses RPO backlog (SEC XBRL). Always tries
-    to attach the market cap (Yahoo bulk quote) for the comparison card.
+    to attach the market cap (Yahoo bulk quote) for the comparison card;
+    meta (the ticker_db entry) fills a missing Indian market cap / name.
     {} on bad input."""
     t = str(ticker or "").upper().strip()
     if not t:
@@ -1016,4 +1017,9 @@ def fetch_business_orders(ticker, cross=None, days_back=120):
             out["awards"], out["awards_count"], out["awards_total_usd"] = [], 0, 0.0
         if out.get("awards"):
             out["source"] += " + usaspending.gov federal award records"
+    meta = meta or {}
+    if not out.get("market_cap") and meta.get("mcap") and india:
+        out["market_cap"] = float(meta["mcap"]) * 1e7   # BSE master market cap is in crores
+    if not out.get("company") and meta.get("name"):
+        out["company"] = meta["name"]
     return out
