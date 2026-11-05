@@ -159,6 +159,33 @@ def test_401_forces_fresh_session(monkeypatch):
     assert True in forced and any("crumb=FRESHCRUMB" in u for u in op.urls)
 
 
+def test_crumb_handshake_browser_first_and_failure_cooldown(monkeypatch):
+    """The nightly job's cloud IP is refused urllib's TLS handshake: Chrome's
+    goes first. A failed handshake (~15 s) is not repeated on every call."""
+    tries = []
+
+    class Dead:
+        addheaders = []
+
+        def __init__(self, kind):
+            self.kind = kind
+
+        def open(self, req, timeout=None):
+            tries.append(self.kind)
+            raise urllib.error.URLError("refused")
+    monkeypatch.setattr(yahoo, "_yf_quote_session", {"opener": None, "crumb": None, "ts": 0.0, "ua": None})
+    monkeypatch.setattr(yahoo.browser_http, "available", lambda: True)
+    monkeypatch.setattr(yahoo.browser_http, "BrowserOpener", lambda: Dead("browser"))
+    monkeypatch.setattr(yahoo.urllib.request, "build_opener", lambda *a: Dead("urllib"))
+    monkeypatch.setattr(yahoo.time, "sleep", lambda s: None)
+    assert yahoo._yahoo_quote_session() == (None, None)
+    assert tries[0] == "browser" and "urllib" in tries
+    n = len(tries)
+    assert yahoo._yahoo_quote_session() == (None, None) and len(tries) == n, "retried inside the cooldown"
+    yahoo._yahoo_quote_session(force=True)
+    assert len(tries) > n, "force must bypass the cooldown"
+
+
 def test_deep_layer_lifts_coverage_from_33_percent(monkeypatch):
     op = V10Opener()
     monkeypatch.setattr(yahoo, "_yahoo_quote_session", lambda force=False: (op, "C"))

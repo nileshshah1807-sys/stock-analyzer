@@ -170,7 +170,7 @@ TOP20_DEEP_PER_SEGMENT = 6  # + this many provisional leaders per (market, cap
                         # final Top 20 is judged on FULL fundamentals from every
                         # cap class of BOTH markets - a micro-cap gem competes
                         # fairly against a mega-cap leader.
-TOP20_INR_PER_USD = 83.0  # Indian market caps arrive in INR (Yahoo field) or
+TOP20_INR_PER_USD = 94.6  # (fallback only; live rate 94.64 on 2026-11-04) Indian market caps arrive in INR (Yahoo field) or
 
                         # CRORES of INR (bseindia.com master) - US ones in USD.
                         # Cross-market size comparisons must normalize first.

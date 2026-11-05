@@ -8,6 +8,7 @@ import time
 import urllib.request
 import urllib.parse
 import yfinance as yf
+from stock_analyzer import browser_http
 from stock_analyzer.config import MARKET_INDICES, USER_AGENTS
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources.symbols import yahoo_symbol
@@ -25,16 +26,22 @@ def _yahoo_quote_session(force=False):
         if not force and _yf_quote_session["crumb"] and \
                 time.time() - _yf_quote_session["ts"] < 1800:
             return _yf_quote_session["opener"], _yf_quote_session["crumb"]
+        if not force and time.time() - _yf_quote_session.get("failed", 0.0) < 600:
+            return None, None   # a failed handshake costs ~15 s: not again on every call
         import http.cookiejar
         # getcrumb can 429 even on a healthy connection - retry the whole
         # handshake with backoff, rotating UA and the cookie host. One failed
         # try must not silently zero the entire fundamentals layer.
         for hs in range(4):
-            jar = http.cookiejar.CookieJar()
-            opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
             ua = USER_AGENTS[hs % len(USER_AGENTS)]
-            opener.addheaders = [("User-Agent", ua)]
             try:
+                if hs == 0 and browser_http.available():
+                    # Yahoo refuses urllib's TLS handshake from cloud IPs (the nightly job)
+                    opener = browser_http.BrowserOpener()
+                else:
+                    opener = urllib.request.build_opener(
+                        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                    opener.addheaders = [("User-Agent", ua)]
                 cookie_hosts = ("https://fc.yahoo.com", "https://guce.yahoo.com",
                                 "https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com")
                 for host in (cookie_hosts[hs % len(cookie_hosts)],
@@ -58,6 +65,7 @@ def _yahoo_quote_session(force=False):
             # a mismatched UA on later requests is what made the bulk seed die
             _yf_quote_session.update(opener=opener, crumb=crumb, ts=time.time(), ua=ua)
             return opener, crumb
+        _yf_quote_session["failed"] = time.time()
         log.warning("Yahoo quote session unavailable - bulk fundamentals seed skipped")
         return None, None
 

@@ -91,6 +91,15 @@ def test_yahoo_outage_redistributes_weights(scan_env):
     assert top["combined"] > 60 and any(s["combined"] >= 55 for s in app.scored_stocks)
 
 
+def test_scan_with_no_prices_fails_loudly(scan_env):
+    """Yahoo throttling every batch used to end in 'Complete! Scored 0 stocks'
+    and an empty table, with no hint that the download itself had failed."""
+    app = ScanHarness()
+    app._batch_download_prices = lambda tickers: {}
+    with pytest.raises(RuntimeError, match="no prices"):
+        app._top20_scan_thread(SIM)
+
+
 def test_healthy_bulk_fundamentals_use_strict_blend(scan_env, monkeypatch):
     full = dict(FULL, trailingPE=16.0, longName="Simulated Corp")
     monkeypatch.setattr(scanner, "fetch_yahoo_quotes_batch", lambda syms, **k: {s: dict(full) for s in syms})

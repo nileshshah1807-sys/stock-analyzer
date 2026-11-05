@@ -95,7 +95,7 @@ class Top20ScanMixin:
         self._top20_scan_market = market
         for widget in self.score_results_frame.winfo_children():
             widget.destroy()
-        self.scored_stocks = []
+        # scored_stocks is kept until the new rows arrive: a failed scan repaints the last one
         self.score_progress.set(0)
         tickers = self._top20_market_tickers(market)
         total = len(tickers)
@@ -103,10 +103,11 @@ class Top20ScanMixin:
         def work():
             try:
                 self._top20_scan_thread(tickers)
-            except Exception:
+            except Exception as e:
                 log.exception("Top-20 scan failed")
-                self.after(0, lambda: self.score_status_var.set(
-                    "Scan failed - click 'Run Scan' to retry"))
+                msg = f"Scan failed: {e} - click 'Run Scan' to retry"
+                self.after(0, lambda: self.score_status_var.set(msg))
+                self.after(0, self._display_top20_results)
             finally:
                 self._top20_running = False
         threading.Thread(target=work, daemon=True).start()
@@ -209,7 +210,8 @@ class Top20ScanMixin:
             except Exception:
                 errs = {}
             if data is None or getattr(data, "empty", True):
-                throttled.update(t for t, y in pairs if _is_rate_limit(errs.get(y, "")))
+                # yfinance 1.x keeps no error table: a wholly empty batch is a throttle
+                throttled.update(t for t, y in pairs if not errs or _is_rate_limit(errs.get(y, "")))
                 return
             for t, y in pairs:
                 sub = None
@@ -557,6 +559,9 @@ class Top20ScanMixin:
         # ---- Phase 1: batched price download (1y) + technical scores ----
         price_map = self._batch_download_prices(tickers)
         self._official_history_fallback(tickers, price_map)
+        if tickers and not price_map:   # a 0-stock "Complete!" hid the outage and blanked the table
+            raise RuntimeError(f"Yahoo sent no prices (rate-limited or offline; yfinance "
+                               f"{getattr(yf, '__version__', '?')}, this app needs 1.4.1+)")
         candidates = []  # (ticker, data, technical_pct)
         filtered_out = 0  # rejected by the penny/liquidity hard gates
         for t in tickers:
@@ -657,8 +662,8 @@ class Top20ScanMixin:
         # buries quality mega caps beneath cheap small caps at this stage.
         extras = []
         seen_t = {s['ticker'] for s in leaders}
-        # LIVE USD/INR for the cross-market size ranking (one quote; the fixed
-        # 83.0 fallback was ~15% off by late 2026, understating every Indian cap)
+        # LIVE USD/INR for the cross-market size ranking (one quote; a fixed
+        # fallback drifts - 83.0 was ~15% off by late 2026, understating every Indian cap)
         inr_per_usd = TOP20_INR_PER_USD
         if any(s['ticker'].endswith((".NS", ".BO")) for s in scored):
             try:

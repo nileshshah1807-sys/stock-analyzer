@@ -457,6 +457,24 @@ def test_scan_retries_rate_limited_tickers_once(monkeypatch):
     assert set(out) == {"AAPL", "MSFT"}
 
 
+def test_scan_retries_empty_batch_without_error_table(monkeypatch):
+    """yfinance 1.x keeps no shared error table, so a wholly empty batch (how
+    Yahoo's throttle looks there) must still get the recovery round."""
+    idx = pd.bdate_range(end="2026-09-30", periods=5)
+    frame = pd.DataFrame({"Open": 1.0, "High": 2.0, "Low": 0.5, "Close": [1.0, 2, 3, 4, 5], "Volume": 9.0}, index=idx)
+    asked = []
+    app = BatchHarness()
+
+    def download(batch, tries=3):
+        asked.append(list(batch))
+        return pd.DataFrame() if len(asked) == 1 else _multi({"AAPL": frame, "MSFT": frame})
+    app._download_with_retry = download
+    monkeypatch.setattr(scanner, "yf", types.SimpleNamespace())
+    monkeypatch.setattr(scanner, "time", types.SimpleNamespace(sleep=lambda s: None, time=__import__("time").time))
+    out = app._batch_download_prices(["AAPL", "MSFT"])
+    assert asked == [["AAPL", "MSFT"], ["AAPL", "MSFT"]] and set(out) == {"AAPL", "MSFT"}
+
+
 def test_bulk_quotes_accept_yahoos_canonical_symbol(monkeypatch):
     """Yahoo sometimes answers 'INR=X' as 'USDINR=X'; the scan then missed the
     live rate and silently used the fixed 83.0 (real rate that day: 95.96)."""
