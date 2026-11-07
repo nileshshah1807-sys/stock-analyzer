@@ -35,8 +35,9 @@ def _yahoo_quote_session(force=False):
         for hs in range(4):
             ua = USER_AGENTS[hs % len(USER_AGENTS)]
             try:
-                if hs == 0 and browser_http.available():
-                    # Yahoo refuses urllib's TLS handshake from cloud IPs (the nightly job)
+                if hs < 3 and browser_http.available():
+                    # Yahoo refuses urllib's TLS handshake from cloud IPs (the nightly job):
+                    # only one Chrome-TLS try left a single refusal to zero the bulk seed
                     opener = browser_http.BrowserOpener()
                 else:
                     opener = urllib.request.build_opener(
@@ -55,7 +56,7 @@ def _yahoo_quote_session(force=False):
                     headers={"User-Agent": ua})
                 crumb = opener.open(req, timeout=10).read().decode("utf-8", "ignore").strip()
             except Exception as e:
-                log.debug(f"Yahoo crumb handshake failed (try {hs+1}): {e}")
+                log.info(f"Yahoo crumb handshake failed (try {hs+1}): {e}")   # info: the nightly log must show why
                 time.sleep(1.0 + hs * 1.5 + random.uniform(0, 0.5))
                 continue
             if not crumb or "{" in crumb or len(crumb) > 30:

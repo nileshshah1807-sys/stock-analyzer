@@ -180,6 +180,7 @@ def test_crumb_handshake_browser_first_and_failure_cooldown(monkeypatch):
     monkeypatch.setattr(yahoo.time, "sleep", lambda s: None)
     assert yahoo._yahoo_quote_session() == (None, None)
     assert tries[0] == "browser" and "urllib" in tries
+    assert tries.count("browser") == 3 * tries.count("urllib"), "Chrome TLS on 3 of the 4 tries"
     n = len(tries)
     assert yahoo._yahoo_quote_session() == (None, None) and len(tries) == n, "retried inside the cooldown"
     yahoo._yahoo_quote_session(force=True)

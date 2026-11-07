@@ -281,9 +281,9 @@ def chat(req: AIRequest):
 @app.get("/api/shareholding/{ticker}")
 def shareholding(ticker: str):
     t = _ticker(ticker)
-    if t.endswith((".NS", ".BO")):
-        return _ok({"kind": "IN", "data": fetch_shareholding_india(t, _cross())}, 3600)
-    return _ok({"kind": "US", "data": fetch_shareholding_us(t)}, 3600)
+    data = fetch_shareholding_india(t, _cross()) if t.endswith((".NS", ".BO")) else fetch_shareholding_us(t)
+    # an empty answer is a failed source: the CDN must not serve it to everyone for hours
+    return _ok({"kind": "IN" if t.endswith((".NS", ".BO")) else "US", "data": data}, 3600 if data else 300)
 
 @app.get("/api/shareholding/{ticker}/history")
 def shareholding_history(ticker: str):
@@ -294,12 +294,14 @@ def shareholding_history(ticker: str):
         raise HTTPException(400, "Holder history is for US stocks")
     ow = fetch_shareholding_us(t)
     hist = fetch_us_holder_history(t, ow) if ow else {"h13f": {}, "hfund": {}}
-    return _ok(dict(hist, one_year=us_one_year(dict(ow or {}, **hist))), 43200)
+    full = (hist["h13f"] or {}).get("holders") and hist["hfund"]   # else a source failed: retry soon
+    return _ok(dict(hist, one_year=us_one_year(dict(ow or {}, **hist))), 43200 if full else 600)
 
 @app.get("/api/orders/{ticker}")
 def orders(ticker: str):
     t = _ticker(ticker)
-    return _ok(fetch_business_orders(t, _cross(), meta=_db().get(t)), 21600)
+    bo = fetch_business_orders(t, _cross(), meta=_db().get(t))
+    return _ok(bo, 21600 if bo else 600)
 
 def _clock(st):
     return {"is_open": st["is_open"], "holiday": bool(st.get("holiday")), "event": st["event_name"],

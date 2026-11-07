@@ -283,7 +283,7 @@ function renderChat() {
       const r = await post("/api/chat", { ticker: t, period: state.period, question: q, provider: ai.provider, key: ai.key, model: ai.model });
       log[log.length - 1].text = r.answer;
     } catch (e) { log[log.length - 1].text = `Error: ${e.message}`; }
-    if (state.ticker === t && state.tab === "Chat") renderChat();
+    if (state.ticker === t) renderChat();   // even from another tab, or "Thinking..." stays on screen
   };
   $("#chatForm").onsubmit = (e) => { e.preventDefault(); send($("#chatIn").value); };
   panel("Chat").querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => send(b.dataset.q)));
@@ -401,7 +401,8 @@ async function renderShareholding() {
     if (r.kind === "IN") return renderShareholdingIndia(p, t, r.data);
     renderShareholdingUS(p, t, r.data, null);
     const h = await api(`/api/shareholding/${encodeURIComponent(t)}/history`).catch(() => ({ h13f: {}, hfund: {}, one_year: null, failed: true }));
-    if (state.ticker === t && state.tab === "Shareholding") renderShareholdingUS(p, t, r.data, h);
+    // also when the visitor is on another tab: the panel is kept, and a dropped result left "loading..." forever
+    if (state.ticker === t) renderShareholdingUS(p, t, r.data, h);
   } catch (e) { p.innerHTML = head(`Shareholding Pattern - ${t}`) + `<p class="down">${esc(e.message)}</p>`; }
 }
 function renderShareholdingIndia(p, t, sh) {

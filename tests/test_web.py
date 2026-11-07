@@ -126,8 +126,12 @@ def test_shareholding_orders_home(client, monkeypatch):
         "h13f": {"holders": [{"name": "Blackrock", "cik": 1, "quarters": {
             "2026-06-30": {"shares": 110.0}, "2025-06-30": {"shares": 100.0}}}]}, "hfund": {}})
     assert strict_json(client.get("/api/shareholding/AAPL"))["kind"] == "US"
-    h = strict_json(client.get("/api/shareholding/AAPL/history"))
+    r = client.get("/api/shareholding/AAPL/history")
+    h = strict_json(r)
     assert h["one_year"]["inst"]["Blackrock"] == [110.0, 100.0] and h["one_year"]["inst_total"] == [110.0, 100.0]
+    assert "s-maxage=600," in r.headers["cache-control"], "no fund data = a failed source: not cached for 12 h"
+    monkeypatch.setattr(api, "fetch_shareholding_us", lambda t: {})
+    assert "s-maxage=300," in client.get("/api/shareholding/MSFT").headers["cache-control"]
     assert client.get("/api/shareholding/DEMO.NS/history").status_code == 400
     monkeypatch.setattr(api, "fetch_business_orders", lambda t, cross=None, meta=None: {"kind": "US", "ticker": t,
                                                                                         "name": meta["name"]})
