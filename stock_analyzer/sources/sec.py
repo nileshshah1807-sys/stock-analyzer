@@ -25,6 +25,41 @@ def set_sec_contact(contact):
                        configured=ok)
     return ok
 
+def sec_cusip(ticker, max_forms=8):
+    """A US stock's CUSIP from SEC itself: Schedule 13G / 13D filings (XML
+    since Dec 2024) name the subject company and its CUSIP. The company's
+    submission list also holds 13Gs it FILED about other companies
+    (Berkshire's name Lennar, Delta...), so only forms whose issuerCik is this
+    company count. Two different CUSIPs = several share classes (Alphabet's
+    GOOGL / GOOG): None rather than a guess. None when nothing qualifies."""
+    cik = _sec_cik_map().get(str(ticker or "").upper().replace(".", "-"))
+    if not cik:
+        return None
+    hdr = {"User-Agent": SEC_CONTACT["ua"]}
+    def get(url):
+        return urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=20).read().decode("utf-8", "replace")
+    found, about_it = set(), 0
+    try:
+        rec = json.loads(get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json"))["filings"]["recent"]
+        accs = [a for f, a, d in zip(rec["form"], rec["accessionNumber"], rec["primaryDocument"])
+                if f.startswith(("SCHEDULE 13G", "SCHEDULE 13D")) and d.endswith("primary_doc.xml")]
+        for acc in accs[:max_forms]:
+            time.sleep(0.12)                   # SEC fair access: well under 10 requests a second
+            try:
+                xml = get(f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/primary_doc.xml")
+            except Exception:
+                continue
+            m = re.search(r"<issuerCik>\s*0*(\d+)\s*<", xml)
+            if not m or int(m.group(1)) != cik:
+                continue                       # a 13G this company filed about another one
+            found.update(c.upper() for c in re.findall(r"<issuerCusipNumber>\s*([0-9A-Za-z]{9})\s*<", xml))
+            about_it += 1
+            if len(found) > 1 or about_it >= 3:
+                break                          # several classes, or three forms agree
+    except Exception:
+        return None
+    return found.pop() if len(found) == 1 else None
+
 _SEC_TICKER_CIK_CACHE = {"ts": 0.0, "map": {}}
 
 def _sec_cik_map():

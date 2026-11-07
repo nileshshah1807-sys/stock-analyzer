@@ -106,10 +106,11 @@ def test_13f_network_failure_is_not_cached(monkeypatch):
         raise OSError("network down")
     monkeypatch.setattr(shareholding.urllib.request, "urlopen", boom)
     monkeypatch.setattr(shareholding, "_SH_13F_CACHE", {})
+    search = "https://13f.info/search/autocomplete?q=NVDA"   # (the SEC CUSIP fallback is tried too)
     first = shareholding.fetch_us_13f_history("NVDA", ["Vanguard Group Inc"])
-    assert first["holders"] == [] and len(calls) == 1
+    assert first["holders"] == [] and calls.count(search) == 1
     shareholding.fetch_us_13f_history("NVDA", ["Vanguard Group Inc"])
-    assert len(calls) == 2, "a blip used to cache an empty table for 12 hours"
+    assert calls.count(search) == 2, "a blip used to cache an empty table for 12 hours"
 
 
 # ------------------------------------------------------------ market clocks

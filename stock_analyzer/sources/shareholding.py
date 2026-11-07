@@ -14,7 +14,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from stock_analyzer.config import CACHE_DIR, USER_AGENTS
 from stock_analyzer.logsetup import log
-from stock_analyzer.sources.sec import SEC_CONTACT
+from stock_analyzer.sources.sec import SEC_CONTACT, sec_cusip
 from stock_analyzer.sources.yahoo import _yahoo_quote_session, _yf_quote_session
 from stock_analyzer.utils import _http_get
 
@@ -208,6 +208,12 @@ _MANAGER_CIK = {
     "SOROS": 1029160,
 }
 
+# Subsidiaries Yahoo lists by their own name that file their own 13F-HR only
+# since the parent's 13F-NT handoff (names checked on data.sec.gov,
+# 2026-11-07). Their row shows their own filings; a year ago the parent
+# reported the whole group, so their 1Y change is the group's.
+_NT_SUBSIDIARY = {"VANGUARD CAPITAL MANAGEMENT": 2100119, "VANGUARD PORTFOLIO MANAGEMENT": 2100121}
+
 _SH_13F_CACHE = {}
 
 _SH_13F_TTL = 12 * 3600
@@ -375,16 +381,21 @@ def fetch_us_13f_history(ticker, holder_names, max_managers=6):
         return None
     out = {"holders": [], "skipped": [], "stale": [], "periods": []}
     try:
-        page = urllib.request.urlopen(urllib.request.Request(
-            f"https://13f.info/search/autocomplete?q={urllib.parse.quote(tkr)}", headers=H),
-            timeout=25).read().decode("utf-8", "replace")
+        try:
+            page = urllib.request.urlopen(urllib.request.Request(
+                f"https://13f.info/search/autocomplete?q={urllib.parse.quote(tkr)}", headers=H),
+                timeout=25).read().decode("utf-8", "replace")
+        except Exception:
+            page = ""
         # the search drop-down (HTML): [(cusip, "NVDA - NVIDIA Corporation"), ...]
         cusips = re.findall(r'href="/cusip/(\w+)">\s*<div[^>]*>\s*<div[^>]*>\s*([^<]*?)\s*</div>', page)
-        if not cusips:
-            _SH_13F_CACHE[ck] = {"ts": time.time(), "data": out}
-            return out
-        # first hit whose ticker part matches exactly (not a leveraged ETF on it); else first hit
-        cusip = next((c for c, label in cusips if label.split(" ")[0].upper() == tkr), cusips[0][0])
+        # the hit whose ticker part matches exactly (not a leveraged ETF on it); else SEC's own
+        # 13G filings (13f.info moved its search in Nov 2026 and blanked every 1Y column); else the first hit
+        cusip = (next((c for c, label in cusips
+                       if label.split(" ")[0].upper().replace(".", "-") == tkr.replace(".", "-")), None)
+                 or sec_cusip(tkr) or (cusips[0][0] if cusips else None))
+        if not cusip:
+            return out   # not cached: the search may be back on the next try
         out["cusip"] = cusip
         periods = set()
         done = 0
@@ -452,10 +463,15 @@ def fetch_us_13f_history(ticker, holder_names, max_managers=6):
                 out["skipped"].append(nm)
                 continue
             done += 1
-            out["holders"].append({"name": nm, "cik": ciks[0],
-                                   "ciks": [c for c, _ in parts],
-                                   "quarters": agg, "latest": max(agg)})
-            periods.update(agg.keys())
+            sub = next((c for k, c in _NT_SUBSIDIARY.items() if k in nm.upper()), None)
+            own = dict(parts).get(sub) if mode == "nt" and sub else None
+            if own:   # its own filings - showing the group's total under its name overstated it ~4x
+                h = {"name": nm, "cik": sub, "ciks": [sub], "quarters": {p: dict(v) for p, v in own.items()},
+                     "latest": max(own), "group": agg, "group_cik": ciks[0]}
+            else:
+                h = {"name": nm, "cik": ciks[0], "ciks": [c for c, _ in parts], "quarters": agg, "latest": max(agg)}
+            out["holders"].append(h)
+            periods.update(h["quarters"].keys())
         out["periods"] = sorted(periods, reverse=True)
         # SEC EDGAR direct top-up (two uses below), capped so one click can't
         # turn into a download storm (each info table is up to ~25 MB).
@@ -638,24 +654,29 @@ def fetch_us_fund_1y(cusip, fund_names):
 def us_one_year(ow):
     """1-year share-count pairs for the US ownership view, from the 13F
     (institutions) and N-PORT (funds) histories attached to `ow`:
-    {"inst": {name: (now, year ago)}, "inst_total": (now, year ago),
+    {"inst": {name: (now, year ago, span)}, "inst_total": (now, year ago),
      "funds": {name: (now, year ago, span)}, "funds_total": (now, year ago)}.
     A 13F pair compares the latest quarter with the same quarter a year
-    earlier. span is '' for a full year, else ' (6M)' etc. (shorter fund
-    filing history). Totals add only holders with both numbers, count a
-    filer once (two Yahoo names can map to one 13F filer) and leave out
-    funds with a short span; (None, None) when nothing qualifies."""
+    earlier; span ' (group)' = a subsidiary filing on its own only since its
+    parent's 13F notice, so the change is its whole group's. A fund's span
+    is '' for a full year, else ' (6M)' etc. (shorter filing history).
+    Totals add only holders with both numbers, count a filer once (two
+    Yahoo names can map to one 13F filer or group) and leave out funds with
+    a short span; (None, None) when nothing qualifies."""
     def total(pairs):
         both = [(a, b) for a, b in pairs if a and b]
         return (sum(a for a, _ in both), sum(b for _, b in both)) if both else (None, None)
+    def year_pair(q):
+        p = max(q) if q else None
+        return ((q[p].get("shares"), (q.get(f"{int(p[:4]) - 1}{p[4:]}") or {}).get("shares"))
+                if p else (None, None))
     inst, by_cik = {}, {}
     for h in (ow.get("h13f") or {}).get("holders") or []:
-        q = h.get("quarters") or {}
-        p = max(q) if q else None
-        pair = ((q[p].get("shares"), (q.get(f"{int(p[:4]) - 1}{p[4:]}") or {}).get("shares"))
-                if p else (None, None))
-        inst[h.get("name")] = pair
-        by_cik[h.get("cik")] = pair
+        pair, span, key = year_pair(h.get("quarters") or {}), "", h.get("cik")
+        if pair[1] is None and h.get("group"):
+            pair, span, key = year_pair(h["group"]), " (group)", h.get("group_cik")
+        inst[h.get("name")] = (*pair, span)
+        by_cik[key] = pair
     funds, full = {}, []
     for nm, f in (ow.get("hfund") or {}).items():
         span = ""

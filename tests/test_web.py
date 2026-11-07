@@ -128,7 +128,7 @@ def test_shareholding_orders_home(client, monkeypatch):
     assert strict_json(client.get("/api/shareholding/AAPL"))["kind"] == "US"
     r = client.get("/api/shareholding/AAPL/history")
     h = strict_json(r)
-    assert h["one_year"]["inst"]["Blackrock"] == [110.0, 100.0] and h["one_year"]["inst_total"] == [110.0, 100.0]
+    assert h["one_year"]["inst"]["Blackrock"] == [110.0, 100.0, ""] and h["one_year"]["inst_total"] == [110.0, 100.0]
     assert "s-maxage=600," in r.headers["cache-control"], "no fund data = a failed source: not cached for 12 h"
     monkeypatch.setattr(api, "fetch_shareholding_us", lambda t: {})
     assert "s-maxage=300," in client.get("/api/shareholding/MSFT").headers["cache-control"]

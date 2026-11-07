@@ -445,7 +445,7 @@ function renderShareholdingUS(p, t, ow, hist) {
     + holders("Top institutional holders (FII-equivalent)", ow.institutions, (n) => chg(...(y.inst[n] || [null, null])))
     + holders("Top mutual fund holders", ow.funds, (n) => chg(...(y.funds[n] || [null, null, ""]), true))
     + (loading ? spin("Loading 1-year history from SEC: 13F (institutions) + N-PORT (mutual funds / ETFs), about 20-50 s on the first visit...") : renderThirteenF(t, hist.h13f))
-    + `<p class="hint">QoQ chg = Yahoo's change vs that holder's previous filing. 1Y chg = shares held now vs a year earlier (institutions: SEC 13F, same quarter last year; funds: SEC N-PORT, (6M) etc. = shorter filing history). n/a = holder not matched to an SEC filer.</p>`;
+    + `<p class="hint">QoQ chg = Yahoo's change vs that holder's previous filing. 1Y chg = shares held now vs a year earlier (institutions: SEC 13F, same quarter last year; funds: SEC N-PORT, (6M) etc. = shorter filing history). (group) = a Vanguard company that files on its own only since 2026: the change of the whole Vanguard group. n/a = holder not matched to an SEC filer.</p>`;
 }
 function renderThirteenF(t, res) {
   if (!res || !(res.holders || []).length) return `<p class="muted">No 13F history matched (managers not in the verified list, or the source was unreachable).</p>`;

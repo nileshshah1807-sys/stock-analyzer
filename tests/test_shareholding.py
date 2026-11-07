@@ -177,7 +177,9 @@ STUB = {
         _row("2026-06-30", "m-q2", 4, 400, "2026-08-10"), _row("2025-12-31", "m-q4", 4, 380, "2026-02-04"),
         _row("2025-09-30", "m-q3", 4, 375, "2025-11-05")),
     "https://13f.info/data/manager/0000102909/cusip/67066G104": _rows(
-        _row("2025-12-31", "v-q4", 9, 2000, "2026-01-29"), _row("2025-09-30", "v-q3", 9, 1950, "2025-10-30")),
+        _row("2025-12-31", "v-q4", 9, 2000, "2026-01-29"), _row("2025-09-30", "v-q3", 9, 1950, "2025-10-30"),
+        _row("2025-03-31", "v-q1", 9, 1900, "2025-04-29")),
+    "https://13f.info/data/manager/0002100119/cusip/67066G104": _rows(_row("2026-03-31", "vc-q1", 1, 60, "2026-05-10")),
     "https://13f.info/data/manager/0001680208/cusip/67066G104": _rows(
         _row("2026-03-31", "c1-q1", 1, 100, "2026-05-10"), _row("2025-12-31", "c1-q4", 1, 3, "2026-02-01")),
     "https://13f.info/data/manager/0001811242/cusip/67066G104": _rows(_row("2026-03-31", "c2-q1", 1, 50, "2026-05-10")),
@@ -228,8 +230,55 @@ def test_13f_quarter_history(edgar):
     assert res["stale"] == ["Vanguard Group Inc"]
     assert h["Morgan Stanley"]["quarters"]["2026-03-31"]["shares"] == 390, "mid-window gap from EDGAR"
     vg = h["Vanguard Group Inc"]["quarters"]
-    assert (vg["2026-03-31"]["shares"], vg["2025-12-31"]["shares"], vg["2025-09-30"]["shares"]) == (150, 2000, 1950)
+    assert (vg["2026-03-31"]["shares"], vg["2025-12-31"]["shares"], vg["2025-09-30"]["shares"]) == (210, 2000, 1950)
     assert res["periods"][:4] == ["2026-06-30", "2026-03-31", "2025-12-31", "2025-09-30"]
+
+
+def test_13f_subsidiary_row_is_its_own_filings_with_the_group_1y(edgar):
+    """Yahoo lists Vanguard Capital Management by itself: its row is its own
+    13F (60 shares), not the whole group's 210; its 1Y is the group's, since a
+    year ago the parent filed for every Vanguard company together."""
+    res = shareholding.fetch_us_13f_history("NVDA", ["Vanguard Capital Management LLC"])
+    (h,) = res["holders"]
+    assert h["cik"] == 2100119 and h["quarters"] == {"2026-03-31": {"value_k": 1.0, "shares": 60.0}}
+    y = shareholding.us_one_year({"h13f": res})
+    assert y["inst"]["Vanguard Capital Management LLC"] == (210.0, 1900.0, " (group)")
+    assert y["inst_total"] == (210.0, 1900.0)
+
+
+def test_13f_cusip_from_sec_when_the_search_fails(edgar, monkeypatch):
+    monkeypatch.delitem(STUB, "https://13f.info/search/autocomplete?q=NVDA")   # search gone / changed
+    monkeypatch.setattr(shareholding, "sec_cusip", lambda t: "67066G104" if t == "NVDA" else None)
+    res = shareholding.fetch_us_13f_history("NVDA", ["Morgan Stanley"])
+    assert res["cusip"] == "67066G104" and res["holders"][0]["quarters"]["2026-06-30"]["shares"] == 400
+
+
+def test_sec_cusip_reads_13g_about_this_company_only(monkeypatch):
+    def form(issuer, *cusips):
+        return (f"<edgarSubmission><issuerInfo><issuerCik>{issuer:010d}</issuerCik><issuerCusips>"
+                + "".join(f"<issuerCusipNumber>{c}</issuerCusipNumber>" for c in cusips)
+                + "</issuerCusips></issuerInfo></edgarSubmission>").encode()
+
+    def sub(rows):
+        return json.dumps({"filings": {"recent": {"form": [r[0] for r in rows], "accessionNumber": [r[1] for r in rows],
+                                                  "primaryDocument": [r[2] for r in rows]}}}).encode()
+    x = "xslSCHEDULE_13G_X02/primary_doc.xml"
+    a = "https://www.sec.gov/Archives/edgar/data"
+    pages = {
+        "https://data.sec.gov/submissions/CIK0001045810.json": sub([
+            ("SCHEDULE 13G", "0001-26-1", x), ("SC 13G/A", "0001-24-9", "old.htm"), ("SCHEDULE 13G/A", "0001-26-2", x)]),
+        f"{a}/1045810/0001261/primary_doc.xml": form(920760, "526057104"),     # a 13G NVIDIA filed about Lennar
+        f"{a}/1045810/0001262/primary_doc.xml": form(1045810, "67066G104"),
+        "https://data.sec.gov/submissions/CIK0001652044.json": sub([
+            ("SCHEDULE 13G", "0002-26-1", x), ("SCHEDULE 13G", "0002-26-2", x)]),
+        f"{a}/1652044/0002261/primary_doc.xml": form(1652044, "02079K305"),
+        f"{a}/1652044/0002262/primary_doc.xml": form(1652044, "02079K107")}
+    monkeypatch.setattr(sec, "_sec_cik_map", lambda: {"NVDA": 1045810, "GOOGL": 1652044})
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=20: io.BytesIO(pages.get(req.full_url, b"")))
+    monkeypatch.setattr(sec.time, "sleep", lambda s: None)
+    assert sec.sec_cusip("NVDA") == "67066G104", "the form about another company is skipped"
+    assert sec.sec_cusip("GOOGL") is None, "two share classes: no guess"
+    assert sec.sec_cusip("ZZZZ") is None
 
 
 def test_13f_cache_and_guards(edgar):

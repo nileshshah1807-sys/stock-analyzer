@@ -302,7 +302,8 @@ class ShareholdingMixin:
         ctk.CTkLabel(self.sh_results,
                      text="Note: QoQ chg = Yahoo's change vs that holder's previous filing. 1Y chg = shares held now vs a year "
                           "earlier (institutions: SEC 13F, same quarter last year; funds: SEC N-PORT, (6M) etc. = shorter "
-                          "filing history). n/a = holder not matched to an SEC filer.",
+                          "filing history). (group) = a Vanguard company that files on its own only since 2026: the "
+                          "change of the whole Vanguard group. n/a = holder not matched to an SEC filer.",
                      text_color=Theme.TEXT_MUTED, font=ctk.CTkFont(size=10), wraplength=900,
                      justify="left").pack(anchor="w", padx=10, pady=10)
         if not loading:
