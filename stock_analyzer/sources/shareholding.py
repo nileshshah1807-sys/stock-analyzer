@@ -257,7 +257,7 @@ def fetch_us_13f_history(ticker, holder_names, max_managers=6):
 
     Layered sources:
       1) 13f.info public JSON mirroring SEC EDGAR 13F information tables:
-         /data/autocomplete?q=NVDA -> CUSIP (67066G104), then
+         /search/autocomplete?q=NVDA (HTML) -> CUSIP (67066G104), then
          /data/manager/{cik}/cusip/{cusip} -> rows [ [period, filing], value_k,
          pct, shares, opt, filed, [fy, q] ] (duplicates = share classes /
          voting splits -> AGGREGATED per period). A manager that moved its 13F
@@ -375,23 +375,16 @@ def fetch_us_13f_history(ticker, holder_names, max_managers=6):
         return None
     out = {"holders": [], "skipped": [], "stale": [], "periods": []}
     try:
-        ac = jget(f"https://13f.info/data/autocomplete?q={urllib.parse.quote(tkr)}")
-        cusips = ac.get("cusips") or []
+        page = urllib.request.urlopen(urllib.request.Request(
+            f"https://13f.info/search/autocomplete?q={urllib.parse.quote(tkr)}", headers=H),
+            timeout=25).read().decode("utf-8", "replace")
+        # the search drop-down (HTML): [(cusip, "NVDA - NVIDIA Corporation"), ...]
+        cusips = re.findall(r'href="/cusip/(\w+)">\s*<div[^>]*>\s*<div[^>]*>\s*([^<]*?)\s*</div>', page)
         if not cusips:
             _SH_13F_CACHE[ck] = {"ts": time.time(), "data": out}
             return out
-        # first hit whose ticker part matches exactly; else first hit
-        cusip = None
-        for c in cusips:
-            if (c.get("name") or "").split(" ")[0].upper() == tkr:
-                m = re.search(r"/cusip/(\w+)", c.get("url") or "")
-                cusip = m.group(1) if m else None
-                break
-        if not cusip:
-            m = re.search(r"/cusip/(\w+)", cusips[0].get("url") or "")
-            cusip = m.group(1) if m else None
-        if not cusip:
-            return out
+        # first hit whose ticker part matches exactly (not a leveraged ETF on it); else first hit
+        cusip = next((c for c, label in cusips if label.split(" ")[0].upper() == tkr), cusips[0][0])
         out["cusip"] = cusip
         periods = set()
         done = 0

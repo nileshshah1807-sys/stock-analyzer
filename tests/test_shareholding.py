@@ -161,8 +161,11 @@ def _xml(*rows):
 
 E = "https://www.sec.gov/Archives/edgar/data"
 STUB = {
-    "https://13f.info/data/autocomplete?q=NVDA": json.dumps(
-        {"managers": [], "cusips": [{"name": "NVDA - NVIDIA Corporation", "url": "/cusip/67066G104"}]}).encode(),
+    "https://13f.info/search/autocomplete?q=NVDA": "".join(   # the site's HTML drop-down, a lookalike ETF first
+        f'<a href="/cusip/{c}">\n <div class="px-3">\n  <div class="text-xl">\n   {label}\n  </div>\n'
+        f'  <div class="text-base">{c} - COM</div>\n </div>\n</a>\n'
+        for c, label in (("38747R827", "NVDL - GraniteShares 2x Long NVDA"),
+                         ("67066G104", "NVDA - NVIDIA Corporation &amp; Co"))).encode(),
     "https://13f.info/data/manager/0002012383/cusip/67066G104": _rows(
         _row("2026-06-30", "a-q2", 10, 1000, "2026-08-10"), _row("2026-06-30", "a-q2", 5, 500, "2026-08-10"),
         _row("2026-03-31", "a-q1", 9, 1400, "2026-05-08"), _row("2025-12-31", "a-q4", 8, 1300, "2026-01-30"),
