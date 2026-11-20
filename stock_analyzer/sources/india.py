@@ -533,6 +533,40 @@ def unify_indian_pe(info):
         info["trailingEps"] = info["epsScreener"]   # EPS on the same basis as the P/E
     return info
 
+_NSE_PLEDGE_API = "https://www.nseindia.com/api/corporate-pledgedata?index=equities&symbol={sym}"
+
+def parse_nse_pledge(d):
+    """nseindia.com's promoter pledge disclosure (SAST Reg 31, filed with each
+    shareholding pattern) -> {"promoterHolding": % of ALL shares held by the
+    promoter group, "promoterPledged": % of the PROMOTERS' OWN shares pledged
+    (percPromoterShares = totPromoterShares / totPromoterHolding), ...}.
+    The newest shareholding quarter wins. {} when NSE has no filing."""
+    rows = d.get("data") if isinstance(d, dict) else None
+    def quarter(r):
+        try:
+            return datetime.strptime(str(r.get("shp") or "").strip(), "%d-%b-%Y")
+        except Exception:
+            return datetime.min
+    for r in sorted((r for r in rows or [] if isinstance(r, dict)), key=quarter, reverse=True):
+        hold = _safe_num(str(r.get("percPromoterHolding") or "").strip())
+        if hold is None:
+            continue
+        out = {"promoterHolding": hold, "pledgeSource": "nseindia.com", "pledgeAsOf": str(r.get("shp") or "")}
+        pled = _safe_num(str(r.get("percPromoterShares") or "").strip())
+        if pled is not None:
+            out["promoterPledged"] = pled
+        return out
+    return {}
+
+def fetch_nse_pledge(symbol):
+    symu = str(symbol or "").upper().strip()
+    if not symu or (_nse_session["opener"] is None and _nse_session.get("cooldown", 0) > time.time()):
+        return {}
+    d, _ = _nse_api_json(_NSE_PLEDGE_API.format(sym=urllib.parse.quote(symu, safe="")),
+                         "https://www.nseindia.com/companies-listing/corporate-filings-pledged-data",
+                         f"pledge {symu}")
+    return parse_nse_pledge(d)
+
 def fetch_india_official_info(ticker, cross=None):
     """Fundamentals for an Indian ticker from the OFFICIAL exchange websites
     (per the user's requirement the Top-20 must not depend on Yahoo for Indian
@@ -554,6 +588,7 @@ def fetch_india_official_info(ticker, cross=None):
     jobs = {}
     if sym:
         jobs["nse"] = lambda: fetch_nse_fundamentals(sym)
+        jobs["pledge"] = lambda: fetch_nse_pledge(sym)   # promoter stake + pledged share
     if code:
         jobs["bse"] = lambda: fetch_bse_fundamentals(code)
     got = run_parallel(jobs)
@@ -563,6 +598,7 @@ def fetch_india_official_info(ticker, cross=None):
     for k, v in own.items():   # own exchange takes precedence
         if v not in (None, "", "N/A"):
             merged[k] = v
+    merged.update(got.get("pledge") or {})
     return merged
 
 def fetch_screener_fundamentals(symbol):
@@ -712,6 +748,18 @@ def fetch_screener_fundamentals(symbol):
                  (row_last(bs, "Equity Capital") or row_last(bs, "Equity Share Capital") or 0)
         if borrow is not None and equity > 0:
             info["debtToEquity"] = round(borrow / equity * 100.0, 2)
+    # Promoter stake (latest quarter of the shareholding table) and pledge - the
+    # backup for BSE-only scrips, which nseindia.com's pledge filings miss.
+    # screener states a pledge only in its 'cons' sentence; no sentence = unknown.
+    sh_i = html.find('id="shareholding"')
+    prow = re.search(r"Promoters.*?</tr>", html[sh_i:sh_i + 8000], re.S) if sh_i > 0 else None
+    pvals = re.findall(r"<td[^>]*>\s*([\d.]+)\s*%", prow.group(0)) if prow else []
+    if pvals:
+        info["promoterHolding"] = float(pvals[-1])
+        pm = re.search(r"Promoters have pledged\s*([\d.]+)%\s*of their holding", html)
+        if pm:
+            info["promoterPledged"] = float(pm.group(1))
+            info["pledgeSource"] = "screener.in"
     info["fundamentalsSource"] = "screener.in"
     info["accountsBasis"] = basis
     return info

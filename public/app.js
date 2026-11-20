@@ -140,7 +140,7 @@ function scoreCard(title, pct, details, zones) {
   const color = pct >= 70 ? "up" : pct >= 40 ? "warn" : "down";
   const zone = zones[pct >= 80 ? 0 : pct >= 60 ? 1 : pct >= 40 ? 2 : pct >= 20 ? 3 : 4];
   return `<div class="card score-card"><h3>${esc(title)}</h3><div class="big ${color}">${num(pct, 0)}%</div><div class="zone ${color}">${zone}</div>
-    <div class="table-wrap"><table><tbody>${details.slice(0, 10).map(([m, v, sig, pts]) => `<tr><td>${esc(m)}</td><td class="n">${esc(v)}</td><td>${esc(sig)}</td><td class="n muted">${pts} pts</td></tr>`).join("")}</tbody></table></div></div>`;
+    <div class="table-wrap"><table><tbody>${details.slice(0, 12).map(([m, v, sig, pts]) => `<tr><td>${esc(m)}</td><td class="n">${esc(v)}</td><td>${esc(sig)}</td><td class="n muted">${pts} pts</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 function renderScore() {
   const s = state.stock; const sc = s.scores;

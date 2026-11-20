@@ -280,3 +280,40 @@ def test_market_cap_buckets_are_currency_aware():
     assert mb(1.769e13, True) == "mega", "Reliance Rs17.7 lakh cr is mega"
     assert mb(3e11, True) == "large" and mb(1e10, True) == "mid" and mb(1e8, True) == "micro"
     assert mb(None, False) == mb(0, True) == mb(float("nan"), True) == "unknown"
+
+
+# ------------------------------------------------------------ promoter holding + pledge (India)
+def test_nse_pledge_filing_parsed_newest_quarter_first():
+    """Real nseindia.com row shape (GMR Airports, Sep-2026): percPromoterShares
+    is the share of the PROMOTERS' OWN holding that is pledged."""
+    d = {"data": [
+        {"shp": "30-Jun-2026", "percPromoterHolding": "    66.90", "percPromoterShares": "    20.00"},
+        {"shp": "30-Sep-2026", "percPromoterHolding": "    67.48", "percPromoterShares": "    16.47",
+         "percTotShares": "    11.12", "totPromoterHolding": "7193579906", "totPromoterShares": "1185000000"}]}
+    assert india.parse_nse_pledge(d) == {"promoterHolding": 67.48, "promoterPledged": 16.47,
+                                         "pledgeSource": "nseindia.com", "pledgeAsOf": "30-Sep-2026"}
+    assert india.parse_nse_pledge({"comNameList": [], "data": []}) == {} == india.parse_nse_pledge(None)
+
+
+def test_promoter_stake_scores_and_pledge_costs_points():
+    base = dict(FULL_INFO)
+    s0, m0, *_ = FA.get_score(base)
+    s, m, pct, det, cov = FA.get_score(dict(base, promoterHolding=67.48, promoterPledged=0.0))
+    rows = {d[0]: d for d in det}
+    assert m == m0 + 10 and s == s0 + 10 and rows["Promoter Holding"][3] == 10
+    assert rows["Promoter Pledge"][2:] == ("None pledged", 0)
+    s2, *_, det2, _ = FA.get_score(dict(base, promoterHolding=67.48, promoterPledged=16.47))
+    assert s2 == s - 6 and {d[0]: d for d in det2}["Promoter Pledge"][3] == -6, "10-25% pledged costs 6"
+    s3, *_ = FA.get_score(dict(base, promoterHolding=24.19, promoterPledged=39.8))
+    assert s3 == s0 + 3 - 10, "low stake 3 pts, 25-50% pledged -10"
+    s4, *_ = FA.get_score(dict(base, promoterHolding=40, promoterPledged=80))
+    assert s4 == s0 + 6 - 15
+    # no promoter group (ITC) and US stocks: no promoter rows, coverage unchanged
+    for info in (dict(base, promoterHolding=0.02, promoterPledged=0.0), base):   # ITC: 0.02%
+        r = FA.get_score(info)
+        assert r[:2] == (s0, m0) and not any(d[0].startswith("Promoter") for d in r[3]) and r[4] == cov
+    assert "Promoter & Pledge" not in FA.analyze(base)
+    sec = FA.analyze(dict(base, promoterHolding=67.48, promoterPledged=16.47, pledgeSource="nseindia.com",
+                          pledgeAsOf="30-Sep-2026"))["Promoter & Pledge"]
+    assert sec["Promoter Holding"] == "67.48% of all shares" and sec["Pledged (of promoter shares)"] == "16.47%"
+    assert sec["Pledged (of all shares)"] == "11.11%" and sec["Unpledged promoter stake"] == "56.37% of all shares"

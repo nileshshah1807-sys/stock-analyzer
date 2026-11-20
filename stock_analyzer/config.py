@@ -143,7 +143,8 @@ _INFO_CACHE_KEYS = ("trailingPE", "forwardPE", "trailingEps", "marketCap",
                     "priceToBook", "dividendYield", "returnOnEquity", "debtToEquity",
                     "profitMargins", "revenueGrowth", "earningsGrowth", "currentRatio",
                     "pegRatio", "roce", "sector", "industry", "longName", "shortName",
-                    "currentPrice", "averageDailyVolume10Day")
+                    "currentPrice", "averageDailyVolume10Day",
+                    "promoterHolding", "promoterPledged", "pledgeSource", "pledgeAsOf")
 
 # Number of parallel workers for the Daily Top 20 scanner. The scan is
 # network-bound (Yahoo Finance), so threading speeds it up a lot. Lower this

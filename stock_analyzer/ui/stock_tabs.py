@@ -190,7 +190,7 @@ class StockTabsMixin:
             # zone wording - a 60% Momentum is not a call on the stock
             zone = zones[0] if pct >= 80 else zones[1] if pct >= 60 else zones[2] if pct >= 40 else zones[3] if pct >= 20 else zones[4]
             ctk.CTkLabel(card, text=zone, font=ctk.CTkFont(size=14, weight="bold"), text_color=clr).pack(pady=(0, 8))
-            for m, v, sig, pts in details[:10]:
+            for m, v, sig, pts in details[:12]:   # 12: Indian stocks add promoter + pledge rows
                 ctk.CTkLabel(card, text=f"{m:18s} {v:>12s}  {sig}  ({pts}pts)", anchor="w", font=ctk.CTkFont(family="Consolas", size=12)).pack(anchor="w", padx=20)
             ctk.CTkLabel(card, text="").pack(pady=3)
         score_card(scroll, f"Fundamental Score ({fam_name} rules, x {f_cov * 100:.0f}% data coverage)",

@@ -5,7 +5,7 @@ import pandas as pd
 import re
 from stock_analyzer.analysis.indicators import TechnicalIndicators
 from stock_analyzer.config import _BUILTIN_US_ETFS
-from stock_analyzer.utils import _company_key, format_debt_equity
+from stock_analyzer.utils import _company_key, _safe_num, format_debt_equity
 
 def beta_from_closes(closes, bench, min_pts=60):
     """Beta of a stock vs its benchmark from daily closes.
@@ -206,9 +206,48 @@ def _dedupe_top(scored, limit=20):
 
 # ---------- Fundamental ----------
 class FundamentalAnalysis:
+    # promoter stake (% of all shares) -> points, label; pledged (% of the
+    # promoters' own shares) -> penalty, label. Tune here.
+    PROMOTER_TIERS = ((60, 10, "High (60%+)"), (50, 8, "Strong (50%+)"), (35, 6, "Moderate (35%+)"),
+                      (20, 3, "Low (20%+)"), (0, 0, "Very low (under 20%)"))
+    PLEDGE_TIERS = ((50, 15, "Very high pledge"), (25, 10, "High pledge"), (10, 6, "Moderate pledge"),
+                    (0, 3, "Some pledge"))
+    @staticmethod
+    def promoter_points(info):
+        """((holding %, points, label), (pledged %, penalty, label) or None),
+        or None when there is no promoter data or no promoter group (under
+        1%: ITC reports 0.02% - professionally run companies are not marked
+        down for having no promoter)."""
+        hold = _safe_num((info or {}).get("promoterHolding"))
+        if hold is None or hold < 1:
+            return None
+        pts, label = next((p, lab) for cut, p, lab in FundamentalAnalysis.PROMOTER_TIERS if hold >= cut)
+        pled = _safe_num(info.get("promoterPledged"))
+        if pled is None:
+            return (hold, pts, label), None
+        if pled <= 0:
+            return (hold, pts, label), (0.0, 0, "None pledged")
+        pen, plab = next((p, lab) for cut, p, lab in FundamentalAnalysis.PLEDGE_TIERS if pled >= cut)
+        return (hold, pts, label), (pled, pen, f"{plab} (-{pen})")
+    @staticmethod
+    def promoter_rows(info):
+        """The Fundamental tab's promoter section ({} for stocks without data)."""
+        hold = _safe_num((info or {}).get("promoterHolding"))
+        if hold is None:
+            return {}
+        if hold < 1:
+            return {"Promoter Holding": f"{hold:.2f}% (no promoter group - professionally run, not scored)"}
+        pled = _safe_num(info.get("promoterPledged"))
+        src = " | ".join(x for x in (info.get("pledgeSource"), info.get("pledgeAsOf")) if x)
+        return {"Promoter Holding": f"{hold:.2f}% of all shares",
+                "Pledged (of promoter shares)": "N/A" if pled is None else f"{pled:.2f}%",
+                "Pledged (of all shares)": "N/A" if pled is None else f"{hold * pled / 100:.2f}%",
+                "Unpledged promoter stake": "N/A" if pled is None else f"{hold * (1 - pled / 100):.2f}% of all shares",
+                "Source": src or "N/A"}
     @staticmethod
     def analyze(info):
-        return {"Valuation": {"P/E Ratio": info.get("trailingPE", "N/A"), "Forward P/E": info.get("forwardPE", "N/A"),
+        promoter = FundamentalAnalysis.promoter_rows(info)
+        return {**({"Promoter & Pledge": promoter} if promoter else {}), "Valuation": {"P/E Ratio": info.get("trailingPE", "N/A"), "Forward P/E": info.get("forwardPE", "N/A"),
                               "P/B Ratio": info.get("priceToBook", "N/A"), "PEG Ratio": info.get("pegRatio", "N/A")},
                 "Profitability": {"Profit Margin": info.get("profitMargins", "N/A"), "ROE": info.get("returnOnEquity", "N/A"),
                                   "ROA": info.get("returnOnAssets", "N/A")},
@@ -418,12 +457,27 @@ class FundamentalAnalysis:
                     details.append(("Earnings", f"EPS {eps:.2f}", "Loss-making (-15)", -15))
             except Exception:
                 pass
+        # (3) Promoter skin in the game (Indian disclosures; US stocks have no
+        #     promoter group, so neither check runs there). A bigger promoter
+        #     stake earns points; pledged promoter shares COST points - a falling
+        #     price can trigger margin calls and forced selling. Under 1% = no
+        #     promoter group (professionally run, e.g. ITC 0.02%): not scored.
+        promoter = FundamentalAnalysis.promoter_points(info)
+        if promoter:
+            (hold, s, label), pledge = promoter
+            max_score += 10
+            score += s
+            details.append(("Promoter Holding", f"{hold:.2f}%", label, s))
+            if pledge:
+                pled, pen, label = pledge
+                score = max(0, score - pen)
+                details.append(("Promoter Pledge", f"{pled:.2f}% of promoter shares", label, -pen))
         # (1) Coverage: max_score only counts metrics that were present, so a
         #     thin-data stock could fake 100%. Coverage (0..1) tells the caller
         #     how much information the score stands on - out of the checks that
         #     APPLY to this sector (a bank isn't 'missing' a current ratio).
-        applicable = 1 + sum(1 for k in ("pe", "pb", "roe", "de", "pm", "rg", "cr", "peg")
-                             if rules.get(k) is not None)
+        applicable = 1 + (1 if promoter else 0) + sum(
+            1 for k in ("pe", "pb", "roe", "de", "pm", "rg", "cr", "peg") if rules.get(k) is not None)
         coverage = min(1.0, max_score / (applicable * 10.0))
         pct = (score / max_score * 100) if max_score > 0 else 0
         pct = max(0.0, min(100.0, pct))
