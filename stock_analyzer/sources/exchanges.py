@@ -235,10 +235,20 @@ def _fetch_us_directory():
         text = _http_get(url, timeout=20, referer="https://www.nasdaqtrader.com/",
                          accept="text/plain,*/*")
         if not text or "|" not in text[:300]:
-            continue
-        lines = [l for l in text.strip().splitlines() if l.strip()]
-        if len(lines) < 100:
-            continue
+            # the website answers 503 to automated clients at times (seen
+            # Nov 2026); Nasdaq's FTP server publishes the same files
+            try:
+                ftp = "ftp://ftp.nasdaqtrader.com/symboldirectory/" + url.rsplit("/", 1)[1]
+                text = urllib.request.urlopen(ftp, timeout=40).read().decode("utf-8", "replace")
+            except Exception:
+                text = None
+        lines = [l for l in (text or "").strip().splitlines() if l.strip()]
+        if "|" not in (text or "")[:300] or len(lines) < 100:
+            # BOTH files or nothing: a half list (NYSE only) replaced the full
+            # cache once, and every NASDAQ company - AAPL, SEIC, MEDP, CTAS -
+            # vanished from search and was even dropped as 'delisted'
+            log.warning(f"US symbol directory {kind} unavailable - keeping the cached US list")
+            return [], {}, {}, []
         header = [h.strip() for h in lines[0].split("|")]
         hidx = {h: i for i, h in enumerate(header)}
         def col(parts, name, default=""):

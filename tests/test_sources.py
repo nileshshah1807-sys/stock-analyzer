@@ -467,3 +467,15 @@ def test_live_bse_master_groups_and_fundamentals():
     info = india.fetch_bse_fundamentals("500325")
     assert (info.get("trailingPE") or 0) > 0 and info.get("bseGroup") == "A"
     assert info.get("fundamentalsSource") == "bseindia.com"
+
+
+def test_search_us_company_not_buried_by_indian_tickers():
+    """'med' listed ten Indian MED* tickers above Medpace: NSE EQ / BSE A got a
+    bonus no US row can earn."""
+    db = {f"MED{c}ICA.NS": {"name": f"Med {c} Ltd", "region": "IN", "series": "EQ"} for c in "ABCDEFGHIJKLMNOPQ"}
+    db.update({"MEDP": {"name": "Medpace Holdings, Inc.", "region": "US"},
+               "CTAS": {"name": "Cintas Corporation", "region": "US"},
+               "CINEX.NS": {"name": "Cine Exhibit Ltd", "region": "IN", "series": "BE"}})
+    r = lambda q: [t for t, _ in utils.rank_ticker_matches(db, q, limit=15)]
+    assert "MEDP" in r("med") and r("medp")[0] == "MEDP"
+    assert r("cin")[:2] == ["CINEX.NS", "CTAS"] and r("cintas") == ["CTAS"]

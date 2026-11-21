@@ -275,6 +275,8 @@ def rank_ticker_matches(db, query, limit=15):
             score = 150 if digit_q else 120    # "5003" should lead to 500325.BO
         elif base.startswith(q):
             score = 110
+        elif name.startswith(q):
+            score = 75                          # 'cin' -> Cintas Corporation
         elif any(w.startswith(q) for w in name.split()):
             score = 70
         elif q in name:
@@ -283,16 +285,18 @@ def rank_ticker_matches(db, query, limit=15):
             score = 30
         else:
             continue
+        # Quality nudges are PENALTIES on the weaker Indian listings, not
+        # bonuses for NSE EQ / BSE A: as bonuses, US companies (no series, no
+        # group) lost every tie and 'med' buried MEDP under ten Indian MED*s.
         grp = (meta.get("group") or "").upper()
         ser = (meta.get("series") or "").upper()
-        if ser == "EQ":
-            score += 5
-        if grp == "A":
-            score += 5
-        elif grp in ("T", "B"):
-            score += 2
+        if ser and ser != "EQ":
+            score -= 5
+        if ticker.endswith(".BO"):
+            score -= 0 if grp == "A" else 3 if grp in ("T", "B") else 5
         scored.append((score, ticker, meta))
-    scored.sort(key=lambda x: (-x[0], x[1]))
+    # ties: the shorter symbol is the closer match ('med' -> MEDP before MEDIASSIST.NS)
+    scored.sort(key=lambda x: (-x[0], len(x[1].split('.')[0]), x[1]))
     out = []
     for score, ticker, meta in scored:
         out.append((ticker, meta))

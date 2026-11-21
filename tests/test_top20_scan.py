@@ -2,6 +2,7 @@
 cap-segment + market-cap guarantees, official Indian data, universes.
 Ported from samples/e2e_degraded_scan.py, e2e_leader_deep_pass.py,
 e2e_india_official.py, e2e_nse_all_listed.py and e2e_us_all_listed.py."""
+import io
 import json
 import os
 import time
@@ -429,3 +430,35 @@ def test_bse_cap_when_set(bse_universe, monkeypatch):
     monkeypatch.setattr(scanner, "TOP20_BSE_CAP", 3)
     bo = [t for t in bse_universe._top20_market_tickers("in") if t.endswith(".BO")]
     assert bo == ["500325.BO", "532540.BO", "590001.BO"]
+
+
+def test_us_directory_half_download_keeps_the_cached_list(monkeypatch):
+    """Nov 2026: the Nasdaq file failed, the NYSE file arrived, and the half
+    list replaced the full cache - AAPL, SEIC, MEDP, CTAS vanished from search."""
+    texts = _directory()
+    monkeypatch.setattr(exchanges, "_http_get", lambda url, **k: texts["otherlisted"] if "otherlisted" in url else None)
+    monkeypatch.setattr(exchanges.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("ftp down")))
+    assert exchanges._fetch_us_directory() == ([], {}, {}, [])
+
+
+def test_us_directory_falls_back_to_nasdaq_ftp(monkeypatch):
+    texts = _directory()
+    monkeypatch.setattr(exchanges, "_http_get", lambda url, **k: None)   # website answers 503
+    seen = []
+
+    def ftp(url, timeout=None):
+        seen.append(url)
+        return io.BytesIO(texts["nasdaqlisted" if "nasdaqlisted" in url else "otherlisted"].encode())
+    monkeypatch.setattr(exchanges.urllib.request, "urlopen", ftp)
+    monkeypatch.setattr(exchanges, "fetch_us_sectors", lambda: {})
+    syms, names, meta, listed = exchanges._fetch_us_directory()
+    assert seen[0] == "ftp://ftp.nasdaqtrader.com/symboldirectory/nasdaqlisted.txt"
+    assert "JPM" in syms and any(s.startswith("NQ") for s in syms)
+
+
+def test_builtin_us_rows_get_the_company_name(us_master):
+    syms, names, meta = us_master
+    app = ScanHarness()
+    app.ticker_db = {"AAPL": {"name": "AAPL", "region": "US", "exchange": "NYSE/NASDAQ"}}
+    app._add_us_to_db(app.ticker_db, syms, names, meta)
+    assert app.ticker_db["AAPL"]["name"] != "AAPL" and app.ticker_db["AAPL"]["exchange"] == "NASDAQ"

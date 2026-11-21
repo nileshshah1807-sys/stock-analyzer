@@ -540,6 +540,12 @@ class TickerDbMixin:
             if t not in db:
                 db[t] = {"name": _pretty_company(us_names.get(t)) or t, "region": "US",
                          "exchange": m.get("exchange", "US"), "live": True}
+            elif db[t].get("name") == t and us_names.get(t):
+                # a built-in row is named by its ticker ('CTAS'): searching
+                # 'cintas' found nothing - the exchange list has the real name
+                db[t]["name"] = _pretty_company(us_names[t]) or t
+                if m.get("exchange"):
+                    db[t]["exchange"] = m["exchange"]
             # sector labels (sector-relative scoring) go on built-ins too
             for k in ("sector", "industry"):
                 if m.get(k) and db[t].get("region") == "US":
