@@ -33,7 +33,6 @@ from stock_analyzer.config import APP_NAME, APP_VERSION_NUM, CACHE_DIR, RATING_P
 from stock_analyzer.pipeline import (
     freshness_text, load_sector_stats, load_stock, overview_cards, pe_basis_note, rating_for,
     single_stock_scores, technical_summary)
-from stock_analyzer.reports import ReportsMixin
 from stock_analyzer.scan_store import _plain, load_backtest, load_last_scan
 from stock_analyzer.sources.exchanges import build_isin_cross_map, load_symbol_master_cache
 from stock_analyzer.sources.market import MarketClock, MarketScanner, home_universe
@@ -119,7 +118,10 @@ def _clean(o):
 
 def _ok(obj, max_age):
     """JSON response the CDN may cache for max_age seconds (and serve stale
-    for a while longer while it refreshes in the background)."""
+    for a while longer while it refreshes in the background). The ages are
+    long on purpose: every request that reaches the function counts against
+    Vercel's free plan (the account was paused in Nov 2026), and a CDN hit
+    does not run it."""
     return JSONResponse(_clean(obj), headers={
         "Cache-Control": f"public, max-age=60, s-maxage={max_age}, stale-while-revalidate={max_age * 5}"})
 
@@ -207,7 +209,7 @@ def stock(ticker: str, period: str = "1y"):
                    "beta_value": sc["beta"], "beta_src": sc["beta_src"]},
         "news": [{k: n.get(k, "") for k in ("title", "link", "publisher", "source", "published")}
                  for n in r["news"]],
-    }, 120)
+    }, 900)
 
 @app.get("/api/history/{ticker}")
 def history(ticker: str, period: str = "1y"):
@@ -218,7 +220,7 @@ def history(ticker: str, period: str = "1y"):
     df = _clean_price_frame(fetch_price_history(t, period, _cross()))
     if df is None or df.empty:
         raise HTTPException(404, f"No price history for {t}")
-    return _ok({"ticker": t, "t": [d.strftime("%Y-%m-%d") for d in df.index], "c": _round(df["Close"])}, 600)
+    return _ok({"ticker": t, "t": [d.strftime("%Y-%m-%d") for d in df.index], "c": _round(df["Close"])}, 3600)
 
 @app.get("/api/forecast/{ticker}")
 def forecast(ticker: str, days: int = 30, trend: bool = False):
@@ -236,7 +238,7 @@ def forecast(ticker: str, days: int = 30, trend: bool = False):
                 "history": {"t": [d.strftime("%Y-%m-%d") for d in hist.index], "c": _round(hist)},
                 "dates": [pd.Timestamp(d).strftime("%Y-%m-%d") for d in f["dates"]],
                 **{k: _round(f[k]) for k in ("median", "lower_68", "upper_68", "lower_95", "upper_95")},
-                "last_price": f["last_price"], "volatility": f["volatility"]}, 600)
+                "last_price": f["last_price"], "volatility": f["volatility"]}, 3600)
 
 class AIRequest(BaseModel):
     """A visitor's AI request. The key is the visitor's own, sent from their
@@ -283,7 +285,7 @@ def shareholding(ticker: str):
     t = _ticker(ticker)
     data = fetch_shareholding_india(t, _cross()) if t.endswith((".NS", ".BO")) else fetch_shareholding_us(t)
     # an empty answer is a failed source: the CDN must not serve it to everyone for hours
-    return _ok({"kind": "IN" if t.endswith((".NS", ".BO")) else "US", "data": data}, 3600 if data else 300)
+    return _ok({"kind": "IN" if t.endswith((".NS", ".BO")) else "US", "data": data}, 43200 if data else 300)
 
 @app.get("/api/shareholding/{ticker}/history")
 def shareholding_history(ticker: str):
@@ -295,13 +297,13 @@ def shareholding_history(ticker: str):
     ow = fetch_shareholding_us(t)
     hist = fetch_us_holder_history(t, ow) if ow else {"h13f": {}, "hfund": {}}
     full = (hist["h13f"] or {}).get("holders") and hist["hfund"]   # else a source failed: retry soon
-    return _ok(dict(hist, one_year=us_one_year(dict(ow or {}, **hist))), 43200 if full else 600)
+    return _ok(dict(hist, one_year=us_one_year(dict(ow or {}, **hist))), 86400 if full else 600)
 
 @app.get("/api/orders/{ticker}")
 def orders(ticker: str):
     t = _ticker(ticker)
     bo = fetch_business_orders(t, _cross(), meta=_db().get(t))
-    return _ok(bo, 21600 if bo else 600)
+    return _ok(bo, 43200 if bo else 600)
 
 def _clock(st):
     return {"is_open": st["is_open"], "holiday": bool(st.get("holiday")), "event": st["event_name"],
@@ -316,7 +318,7 @@ def home():
     return _ok({"ts": time.time(), "indices": MarketScanner.get_indices(),
                 "clocks": {"NYSE": _clock(MarketClock.get_nyse_status()), "NSE": _clock(MarketClock.get_nse_status())},
                 "us": movers(MarketScanner.scan_market(us_list, "US")), "us_label": us_label,
-                "in": movers(MarketScanner.scan_market(in_list, "India")), "in_label": in_label}, 300)
+                "in": movers(MarketScanner.scan_market(in_list, "India")), "in_label": in_label}, 1800)
 
 @app.get("/api/quotes")
 def quotes(symbols: str = Query("", max_length=1000)):
@@ -324,18 +326,18 @@ def quotes(symbols: str = Query("", max_length=1000)):
     if len(tickers) > 50:
         raise HTTPException(400, "At most 50 symbols")
     q = fetch_watchlist_quotes(tickers, _cross()) if tickers else {}
-    return _ok({t: {"price": p, "pct": pc} for t, (p, pc) in q.items()}, 60)
+    return _ok({t: {"price": p, "pct": pc} for t, (p, pc) in q.items()}, 300)
 
 @app.get("/api/top20")
 def top20():
     snap = load_last_scan(max_age=30 * 86400) or {}
-    return _ok({"scan": snap, "positive_min": RATING_POSITIVE}, 600)
+    return _ok({"scan": snap, "positive_min": RATING_POSITIVE}, 21600)
 
 @app.get("/api/backtest")
 def backtest():
     res = load_backtest() or {}
     hz = {int(k): v for k, v in ((res.get("replay") or {}).get("horizons") or {}).items()}   # JSON keys are text
-    return _ok(dict(res, verdicts={h: verdict({"horizons": hz}, h) for h in sorted(hz)}), 600)
+    return _ok(dict(res, verdicts={h: verdict({"horizons": hz}, h) for h in sorted(hz)}), 21600)
 
 # ---------------------------------------------------------------- PDFs
 class _Var:
@@ -344,27 +346,32 @@ class _Var:
     def get(self):
         return self.v
 
-class _Report(ReportsMixin):
+def _report():
     """The desktop PDF generators without a window (same pattern as the
-    tests' ReportHarness): the state they read, nothing else."""
-    def __init__(self):
-        self.settings = {"ai_provider": "local"}
-        self.current_news, self.scored_stocks = [], []
-    def _rating_for(self, combined, ui=False):
-        return rating_for(combined)
-    def _single_stock_scores(self):
-        return _scores(self.current_ticker, self._r)
-    def _freshness_text(self):
-        return freshness_text(self.current_meta) + "  (server time, UTC)", None
+    tests' ReportHarness): the state they read, nothing else. Imported on
+    first use: matplotlib is ~1/5 of every cold start, and most visits never
+    ask for a PDF (Vercel's free plan counts that start-up time)."""
+    from stock_analyzer.reports import ReportsMixin
+    class _Report(ReportsMixin):
+        def __init__(self):
+            self.settings = {"ai_provider": "local"}
+            self.current_news, self.scored_stocks = [], []
+        def _rating_for(self, combined, ui=False):
+            return rating_for(combined)
+        def _single_stock_scores(self):
+            return _scores(self.current_ticker, self._r)
+        def _freshness_text(self):
+            return freshness_text(self.current_meta) + "  (server time, UTC)", None
+    return _Report()
 
 def _pdf(fill, make, filename):
-    rep = _Report()
+    rep = _report()
     fill(rep)
     buf = io.BytesIO()
     make(rep, buf)
     return Response(buf.getvalue(), media_type="application/pdf", headers={
         "Content-Disposition": f'inline; filename="{filename}"',
-        "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400"})
+        "Cache-Control": "public, s-maxage=21600, stale-while-revalidate=86400"})
 
 @app.get("/api/report/{ticker}.pdf")
 def report(ticker: str, period: str = "1y"):
