@@ -333,8 +333,8 @@ def test_top20_csv_export_quotes_commas(bare_app, tmp_path, monkeypatch):
     monkeypatch.setattr(top20.messagebox, "showinfo", lambda *a, **k: None)
     app._export_top20()
     rows = list(csv.reader(io.StringIO(out.read_text(encoding="utf-8-sig"))))
-    assert len(rows[0]) == len(rows[1]) == 15, "a comma in the company name used to shift every column"
-    assert rows[1][2] == 'Alpha, Inc. "A"' and rows[1][13] == "66.0" and rows[1][14] == "POSITIVE"
+    assert len(rows[0]) == len(rows[1]) == 17, "a comma in the company name used to shift every column"
+    assert rows[1][2] == 'Alpha, Inc. "A"' and rows[1][15] == "66.0" and rows[1][16] == "POSITIVE"
 
 
 # ------------------------------------------------------------ GUI: forecast window, Home refresh

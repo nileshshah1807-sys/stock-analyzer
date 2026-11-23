@@ -15,8 +15,8 @@ import pytest
 from pypdf import PdfReader
 
 from stock_analyzer import config, pipeline
-from stock_analyzer.analysis.scoring import (BetaScore, FundamentalAnalysis, MomentumScore, RiskScore,
-                                             TechnicalScore)
+from stock_analyzer.analysis.scoring import (BetaScore, FundamentalAnalysis, MomentumScore, NewsScore,
+                                             OwnershipScore, RiskScore, TechnicalScore, blend_overall)
 from stock_analyzer.config import APP_NAME, APP_VERSION, APP_VERSION_NUM
 from stock_analyzer.reports import ReportsMixin
 from stock_analyzer.theme import Theme
@@ -102,8 +102,9 @@ def _demo_info(px):
 def test_brand_and_blend_constants():
     assert APP_NAME == "DR. NILESH SHAH - STOCK ANALYZER"
     assert APP_VERSION == f"{APP_NAME} v{APP_VERSION_NUM}"
-    w = (config.TOP20_W_FUND, config.TOP20_W_TECH, config.TOP20_W_MOM, config.TOP20_W_RISK, config.TOP20_W_BETA)
-    assert abs(sum(w) - 1.0) < 1e-9 and w[2:] == (0.10, 0.10, 0.10)
+    w = (config.TOP20_W_FUND, config.TOP20_W_TECH, config.TOP20_W_MOM, config.TOP20_W_RISK, config.TOP20_W_BETA,
+         config.TOP20_W_NEWS, config.TOP20_W_OWN)
+    assert abs(sum(w) - 1.0) < 1e-9 and w == (0.30, 0.20, 0.10, 0.10, 0.10, 0.10, 0.10), "user's Nov 2026 weights"
     assert not hasattr(config, "SCORE_W_MOM"), "single-stock Score/PDF use the SAME blend as the Top 20"
 
 
@@ -124,10 +125,12 @@ def test_single_stock_pdf_brand_blend_and_disclaimer(harness, tmp_path):
     assert f"{APP_NAME} (v{APP_VERSION_NUM}) is a technical analysis" in full
     info = harness.current_info
     f = FundamentalAnalysis.get_score(info)
-    expected = (f[2] * f[4] * 0.5 + TechnicalScore.get_score(frame)[2] * 0.2 + MomentumScore.get_score(frame)[2] * 0.1
-                + RiskScore.get_score(frame, is_india=True)[2] * 0.1 + BetaScore.get_score(0.9)[2] * 0.1)
+    n, o = NewsScore.get_score(harness.current_news), OwnershipScore.get_score(info, True)
+    expected = blend_overall(f[2] * f[4], TechnicalScore.get_score(frame)[2], MomentumScore.get_score(frame)[2],
+                             RiskScore.get_score(frame, is_india=True)[2], BetaScore.get_score(0.9)[2],
+                             n[0] if n else None, o[0] if o else None)
     m = re.search(r"Overall Score:\s*([\d.]+)%", full)
-    assert m and abs(float(m.group(1)) - expected) < 0.1, "cover overall must be the 50/20/10/10/10 blend"
+    assert m and abs(float(m.group(1)) - expected) < 0.1, "cover overall must be the 30/20/10/10/10/10/10 blend"
     assert "not a recommendation to buy, sell or hold" in " ".join(full.split()).lower()
 
 

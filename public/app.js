@@ -150,14 +150,16 @@ function renderScore() {
   panel("Score").innerHTML = head(`Overall score - ${s.ticker}`, "STRONG 70+ | POSITIVE 55+ | NEUTRAL 40+ | WEAK below 40 - a model score, not a recommendation")
     + `<p class="fresh">${esc(ctx)}</p>
     <div class="card overall"><h3>OVERALL RATING</h3><div class="big ${oc}">${num(sc.overall, 0)}%</div><div class="zone ${oc}" style="font-size:1.2rem;font-weight:800">${esc(sc.rating)}</div>
-      <p class="muted">0.50 x Fundamental (coverage-adj) + 0.20 x Technical + 0.10 x Momentum + 0.10 x Risk + 0.10 x Beta - same formula as the Daily Top 20</p></div>
+      <p class="muted">0.30 x Fundamental (coverage-adj) + 0.20 x Technical + 0.10 x News + 0.10 x Momentum + 0.10 x Risk + 0.10 x Beta + 0.10 x Ownership - same formula as the Daily Top 20</p></div>
     <div class="grid cols">
       ${scoreCard(`Fundamental (${sc.family} rules, x ${num(sc.fund.coverage * 100, 0)}% data coverage)`, sc.fund.pct, sc.fund.details, ["EXCELLENT", "GOOD", "FAIR", "WEAK", "POOR"])}
       ${scoreCard("Technical (trend confirmation)", sc.tech.pct, sc.tech.details, ["STRONG", "HEALTHY", "NEUTRAL", "WEAK", "POOR"])}
       ${scoreCard("Momentum", sc.mom.pct, sc.mom.details, ["STRONG", "RISING", "NEUTRAL", "FADING", "FALLING"])}
       ${scoreCard("Risk (higher = safer)", sc.risk.pct, sc.risk.details, ["VERY SAFE", "SAFE", "MODERATE", "RISKY", "VERY RISKY"])}
       ${scoreCard("Beta (higher beta = higher score)", sc.beta.pct, beta, ["EXPLOSIVE", "AGGRESSIVE", "ACTIVE", "DEFENSIVE", "LOW"])}
-    </div>`;
+      ${sc.news ? scoreCard("News (positive minus negative headlines)", sc.news.pct, sc.news.details, ["POSITIVE", "UPBEAT", "MIXED", "DOWNBEAT", "NEGATIVE"]) : ""}
+      ${sc.own ? scoreCard(isIndia(s.ticker) ? "Ownership (promoter stake after pledged shares)" : "Ownership (institutions + mutual funds holding)", sc.own.pct, sc.own.details, ["VERY HIGH", "HIGH", "MODERATE", "LOW", "VERY LOW"]) : ""}
+    </div>${!sc.news || !sc.own ? `<p class="hint">Not scored: ${[!sc.news && "News (no recent headlines)", !sc.own && "Ownership (no figure)"].filter(Boolean).join("; ")} - its 10% is shared over the other parts.</p>` : ""}`;
 }
 
 function renderNews() {
@@ -361,17 +363,17 @@ async function renderTop20() {
     const rating = (c) => (c >= 70 ? "STRONG" : c >= 55 ? "POSITIVE" : c >= 40 ? "NEUTRAL" : "WEAK");
     const cell = (v) => `<td class="n ${v >= 60 ? "up" : v >= 40 ? "warn" : "down"}">${num(v, 0)}%</td>`;
     p.innerHTML = head("Daily Top 20 Stock Scores", `Last scan: ${when(scan.ts)} | ${(scan.total_scored || 0).toLocaleString()} stocks scored`)
-      + `<p class="hint">Overall = 50% Fundamental (coverage-adjusted) + 20% Technical + 10% Momentum + 10% Risk + 10% Beta. Only STRONG / POSITIVE rows (Overall >= ${d.positive_min}) are listed. Penny stocks and illiquid counters are excluded.${scan.fund_off ? " Fundamentals were broadly unavailable for this scan - weights were redistributed." : ""}</p>
+      + `<p class="hint">Overall = 30% Fundamental (coverage-adjusted) + 20% Technical + 10% News + 10% Momentum + 10% Risk + 10% Beta + 10% Ownership (India: promoter stake after pledged shares; US: institutions + mutual funds). Only STRONG / POSITIVE rows (Overall >= ${d.positive_min}) are listed. Penny stocks and illiquid counters are excluded.${scan.fund_off ? " Fundamentals were broadly unavailable for this scan - weights were redistributed." : ""}</p>
       <div class="row wrap"><div class="chart-tools" style="margin:0">${[["all", "All markets"], ["us", "US only"], ["in", "India only"]].map(([v, l]) => `<label><input type="radio" name="t20m" value="${v}" ${market === v ? "checked" : ""}> ${l}</label>`).join("")}</div>
         <button class="btn small" type="button" id="t20csv">CSV</button><a class="btn small" href="/api/top20.pdf" target="_blank" rel="noopener">PDF report</a></div>
-      <div class="card table-wrap"><table><thead><tr><th>#</th><th>Stock</th><th>Company</th><th>Market</th><th class="n">Price</th><th class="n">Fund.</th><th class="n">Tech.</th><th class="n">Mom.</th><th class="n">Risk</th><th class="n">Beta</th><th class="n">Overall</th><th>Rating</th></tr></thead><tbody>
+      <div class="card table-wrap"><table><thead><tr><th>#</th><th>Stock</th><th>Company</th><th>Market</th><th class="n">Price</th><th class="n">Fund.</th><th class="n">Tech.</th><th class="n">Mom.</th><th class="n">Risk</th><th class="n">Beta</th><th class="n">News</th><th class="n">Own.</th><th class="n">Overall</th><th>Rating</th></tr></thead><tbody>
       ${view.map((r, i) => `<tr class="clickable" data-t="${esc(r.ticker)}"><td>${i + 1}</td><td><strong class="info">${esc(r.ticker)}</strong></td><td>${esc(r.company || "")}</td><td>${esc(r.market || "")}</td><td class="n">${esc(r.price || "")}</td>
-        ${cell(r.fundamental_adj ?? r.fundamental)}${cell(r.technical)}${cell(r.momentum ?? 0)}${cell(r.risk ?? 0)}<td class="n">${r.beta === null || r.beta === undefined ? "-" : num(r.beta)}</td>${cell(r.combined)}<td><span class="badge">${rating(r.combined)}</span></td></tr>`).join("")}</tbody></table></div>`
+        ${cell(r.fundamental_adj ?? r.fundamental)}${cell(r.technical)}${cell(r.momentum ?? 0)}${cell(r.risk ?? 0)}<td class="n">${r.beta === null || r.beta === undefined ? "-" : num(r.beta)}</td>${[r.news, r.ownership].map((v) => (v === null || v === undefined ? `<td class="n muted">-</td>` : cell(v))).join("")}${cell(r.combined)}<td><span class="badge">${rating(r.combined)}</span></td></tr>`).join("")}</tbody></table></div>`
       + renderBacktest(bt);
     p.querySelectorAll("input[name=t20m]").forEach((el) => el.addEventListener("change", () => { store.set("t20market", el.value); renderTop20(); }));
     p.querySelectorAll("tr[data-t]").forEach((tr) => (tr.onclick = () => analyze(tr.dataset.t)));
     $("#t20csv").onclick = () => {
-      const cols = ["ticker", "company", "market", "price", "fundamental", "fundamental_adj", "technical", "momentum", "risk", "beta", "combined"];
+      const cols = ["ticker", "company", "market", "price", "fundamental", "fundamental_adj", "technical", "momentum", "risk", "beta", "news", "ownership", "combined"];
       download("top20.csv", [cols.join(","), ...view.map((r) => cols.map((c) => csvCell(r[c])).join(","))].join("\n"), "text/csv");
     };
   } catch (e) { p.innerHTML = head("Daily Top 20 Stock Scores") + `<p class="down">${esc(e.message)}</p>`; }

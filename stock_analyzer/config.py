@@ -95,7 +95,7 @@ TOP20_PRICE_PERIOD = "1y"   # 1y of daily bars: activates Golden Cross + real ri
 
 TOP20_MIN_BARS = 60         # require >= ~3 months of bars before a stock can be scored
 
-TOP20_W_FUND = 0.50         # blend weights (user-specified): Fundamentals 50%
+TOP20_W_FUND = 0.30         # blend weights (user-specified, Nov 2026): Fundamentals 30%
 
 TOP20_W_TECH = 0.20         # Technicals 20% (indicator state: RSI/MACD/volume...)
 
@@ -104,6 +104,15 @@ TOP20_W_MOM = 0.10          # Momentum 10% (price TREND CONTINUATION: returns, 5
 TOP20_W_RISK = 0.10         # Risk / red-flags 10% (lower risk, fewer flags -> higher score)
 
 TOP20_W_BETA = 0.10         # Beta 10% (HIGHER beta -> higher score, per user criteria)
+
+TOP20_W_NEWS = 0.10         # News 10%: positive minus negative headlines
+
+TOP20_W_OWN = 0.10          # Ownership 10%: India = promoter stake after pledged shares,
+                            # US = institutions + mutual funds holding.
+SCORE_FORMULA = ("0.30 x Fundamental (coverage-adj) + 0.20 x Technical + 0.10 x News + 0.10 x Momentum"
+                 " + 0.10 x Risk + 0.10 x Beta + 0.10 x Ownership")
+# A part with no data (no news, no ownership figure) is left out and its
+# weight shared over the others (analysis.scoring.blend_overall).
 
 # Rating scale for an overall score (Score tab, Top 20 gate, PDFs): STRONG /
 # POSITIVE / NEUTRAL from these minimums, WEAK below. The Top 20 lists only
@@ -114,7 +123,7 @@ RATING_POSITIVE = 55
 
 RATING_NEUTRAL = 40
 
-# The single-stock Score tab and PDF use this SAME 50/20/10/10/10 blend on the
+# The single-stock Score tab and PDF use this SAME 30/20/10/10/10/10/10 blend on the
 # same 1y window, so a stock scores identically there and in the Top 20.
 SCORE_WINDOW_DAYS = 366     # single-stock scores use the last ~1y, like the scan
 
@@ -144,7 +153,8 @@ _INFO_CACHE_KEYS = ("trailingPE", "forwardPE", "trailingEps", "marketCap",
                     "profitMargins", "revenueGrowth", "earningsGrowth", "currentRatio",
                     "pegRatio", "roce", "sector", "industry", "longName", "shortName",
                     "currentPrice", "averageDailyVolume10Day",
-                    "promoterHolding", "promoterPledged", "pledgeSource", "pledgeAsOf")
+                    "promoterHolding", "promoterPledged", "pledgeSource", "pledgeAsOf",
+                    "heldPercentInstitutions")
 
 # Number of parallel workers for the Daily Top 20 scanner. The scan is
 # network-bound (Yahoo Finance), so threading speeds it up a lot. Lower this

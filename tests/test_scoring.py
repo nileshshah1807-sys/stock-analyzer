@@ -245,9 +245,11 @@ def test_blend_formula_and_quality_beats_thin_junk(series, monkeypatch):
     junk = d._score_fundamental("500001.BO", series["wild"], tj, mj, deep=True)
     qual = d._score_fundamental("RELIANCE.NS", series["calm"], tq, mq, deep=True)
     for r in (junk, qual):
-        exp = (r["fundamental"] * r["coverage"] * 0.50 + r["technical"] * 0.20 + r["momentum"] * 0.10
-               + r["risk"] * 0.10 + r.get("beta_pct", 0.0) * 0.10)
-        assert abs(r["combined"] - exp) < 0.05, "50/20/10/10/10 blend must hold exactly"
+        parts = [(r["fundamental"] * r["coverage"], 0.30), (r["technical"], 0.20), (r["momentum"], 0.10),
+                 (r["risk"], 0.10), (r.get("beta_pct", 0.0), 0.10), (r.get("news"), 0.10), (r.get("ownership"), 0.10)]
+        used = [(v, w) for v, w in parts if v is not None]
+        exp = sum(v * w for v, w in used) / sum(w for _, w in used)
+        assert abs(r["combined"] - exp) < 0.05, "30/20/10/10/10/10/10 blend must hold exactly"
     assert abs(qual["beta"] - 1.8) < 1e-9 and qual["beta_pct"] > 80
     assert junk["beta"] is None and junk["beta_pct"] == 0.0
     assert qual["combined"] > junk["combined"] + 20 and junk["coverage"] < 0.3
@@ -295,25 +297,38 @@ def test_nse_pledge_filing_parsed_newest_quarter_first():
     assert india.parse_nse_pledge({"comNameList": [], "data": []}) == {} == india.parse_nse_pledge(None)
 
 
-def test_promoter_stake_scores_and_pledge_costs_points():
+def test_ownership_part_promoter_after_pledge_and_us_institutions():
+    """User rule (Nov 2026): Ownership is its own 10% - India = promoter stake
+    after pledged shares (60%+ = full marks), US = institutions + funds (80%+)."""
+    from stock_analyzer.analysis.scoring import OwnershipScore as OS
+    assert OS.get_score({"promoterHolding": 67.48, "promoterPledged": 0.0}, True)[0] == 100
+    gmr = OS.get_score({"promoterHolding": 67.48, "promoterPledged": 16.47}, True)
+    assert abs(gmr[0] - 67.48 * (1 - 0.1647) / 60 * 100) < 1e-6 and gmr[0] < 100, "pledge lowers the stake"
+    assert abs(OS.get_score({"promoterHolding": 24.19, "promoterPledged": 39.8}, True)[0] - 24.27) < 0.01
+    assert OS.get_score({"promoterHolding": 30.0}, True)[0] == 50, "pledge unknown: the holding as reported"
+    assert OS.get_score({"promoterHolding": 0.02}, True) is None, "ITC: no promoter group - not scored"
+    assert OS.get_score({"heldPercentInstitutions": 0.62}, False)[0] == 77.5
+    assert OS.get_score({"heldPercentInstitutions": 0.95}, False)[0] == 100
+    assert OS.get_score({}, False) is None and OS.get_score({}, True) is None
+    # promoter data no longer moves the FUNDAMENTAL score (it is counted once, here)
     base = dict(FULL_INFO)
-    s0, m0, *_ = FA.get_score(base)
-    s, m, pct, det, cov = FA.get_score(dict(base, promoterHolding=67.48, promoterPledged=0.0))
-    rows = {d[0]: d for d in det}
-    assert m == m0 + 10 and s == s0 + 10 and rows["Promoter Holding"][3] == 10
-    assert rows["Promoter Pledge"][2:] == ("None pledged", 0)
-    s2, *_, det2, _ = FA.get_score(dict(base, promoterHolding=67.48, promoterPledged=16.47))
-    assert s2 == s - 6 and {d[0]: d for d in det2}["Promoter Pledge"][3] == -6, "10-25% pledged costs 6"
-    s3, *_ = FA.get_score(dict(base, promoterHolding=24.19, promoterPledged=39.8))
-    assert s3 == s0 + 3 - 10, "low stake 3 pts, 25-50% pledged -10"
-    s4, *_ = FA.get_score(dict(base, promoterHolding=40, promoterPledged=80))
-    assert s4 == s0 + 6 - 15
-    # no promoter group (ITC) and US stocks: no promoter rows, coverage unchanged
-    for info in (dict(base, promoterHolding=0.02, promoterPledged=0.0), base):   # ITC: 0.02%
-        r = FA.get_score(info)
-        assert r[:2] == (s0, m0) and not any(d[0].startswith("Promoter") for d in r[3]) and r[4] == cov
-    assert "Promoter & Pledge" not in FA.analyze(base)
+    assert FA.get_score(base)[:2] == FA.get_score(dict(base, promoterHolding=67.48, promoterPledged=50))[:2]
     sec = FA.analyze(dict(base, promoterHolding=67.48, promoterPledged=16.47, pledgeSource="nseindia.com",
                           pledgeAsOf="30-Sep-2026"))["Promoter & Pledge"]
     assert sec["Promoter Holding"] == "67.48% of all shares" and sec["Pledged (of promoter shares)"] == "16.47%"
     assert sec["Pledged (of all shares)"] == "11.11%" and sec["Unpledged promoter stake"] == "56.37% of all shares"
+    assert "Promoter & Pledge" not in FA.analyze(base)
+
+
+def test_news_tone_and_the_shared_blend():
+    from stock_analyzer.analysis.scoring import NewsScore, blend_overall
+    good = [{"title": "Company beats estimates, shares surge"}, {"title": "Record profit as orders soar"}]
+    bad = [{"title": "Shares plunge after weak results"}]
+    g, b_ = NewsScore.get_score(good), NewsScore.get_score(bad)
+    assert g[0] > 60 and b_[0] < 40 and g[0] < 100 and b_[0] > 0, "a few headlines never score 0 / 100"
+    assert abs(g[0] - (50 + 50 * (g[2] - g[3]) / (g[2] + g[3] + 6))) < 1e-9
+    assert NewsScore.get_score(good + bad)[0] > 50 and NewsScore.get_score([{"title": "AGM on Friday"}])[0] == 50
+    assert NewsScore.get_score([]) is None and NewsScore.get_score(None) is None
+    assert abs(blend_overall(80, 60, 50, 40, 30, 90, 70) - (24 + 12 + 5 + 4 + 3 + 9 + 7)) < 1e-9
+    # no news, no ownership: their 20% is shared out over the other 80%
+    assert abs(blend_overall(80, 60, 50, 40, 30) - (24 + 12 + 5 + 4 + 3) / 0.8) < 1e-9

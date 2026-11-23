@@ -52,7 +52,7 @@ class Top20Mixin:
             w.destroy()
         # Header
         hdr = page_heading(tab, "TOP 20", "Daily Top 20 Stock Scores",
-                           "Overall = 50% Fund. (coverage-adj) + 20% Tech. + 10% Momentum + 10% Risk + 10% Beta (higher beta = higher)  -  STRONG / POSITIVE rows only",
+                           "Overall = 30% Fund. (coverage-adj) + 20% Tech. + 10% News + 10% Momentum + 10% Risk + 10% Beta + 10% Ownership  -  STRONG / POSITIVE rows only",
                            accent=Theme.YELLOW)
         us_n, nse_n, bse_n = self._top20_universe_counts()
         self.top20_universe_var = ctk.StringVar(
@@ -78,8 +78,10 @@ class Top20Mixin:
         ctk.CTkLabel(control_frame, textvariable=self.score_status_var, text_color=Theme.ACCENT,
                      font=ctk.CTkFont(size=11)).pack(side="right", padx=12)
         # Scoring formula banner
-        ctk.CTkLabel(tab, text=("RISK-ADJUSTED SCORING  -  Overall = 0.50 x Fundamental (coverage-adjusted) "
-                                "+ 0.20 x Technical + 0.10 x Momentum (price-trend continuation: 6M/3M/1M returns, "
+        ctk.CTkLabel(tab, text=("RISK-ADJUSTED SCORING  -  Overall = 0.30 x Fundamental (coverage-adjusted) "
+                                "+ 0.20 x Technical + 0.10 x News (positive minus negative headlines) "
+                                "+ 0.10 x Ownership (India: promoter stake after pledged shares; US: institutions + "
+                                "mutual funds holding) + 0.10 x Momentum (price-trend continuation: 6M/3M/1M returns, "
                                 "52-week high, Golden Cross, index relative strength) + 0.10 x Risk "
                                 "(volatility / max-drawdown / liquidity; lower risk = higher score) + 0.10 x Beta "
                                 "(1y daily vs the stock's own index - S&P 500 / NIFTY 50 / SENSEX; higher beta = higher score).   "
@@ -121,7 +123,8 @@ class Top20Mixin:
         header_row.pack(fill="x", pady=(0, 2))
         for text, width in [("Rank", 50), ("Ticker", 100), ("Company Name", 200), ("Market", 70),
                             ("Price", 80), ("Fund.", 70), ("Tech.", 55), ("Mom.", 55), ("Risk", 55),
-                            ("Beta Sc.", 55), ("Overall", 70), ("Data", 55), ("Rating", 100)]:
+                            ("Beta Sc.", 55), ("News", 55), ("Own.", 55), ("Overall", 70), ("Data", 55),
+                            ("Rating", 100)]:
             ctk.CTkLabel(header_row, text=text, font=ctk.CTkFont(size=11, weight="bold"), text_color=Theme.BLUE, width=width).pack(side="left", padx=5, pady=8)
         self.score_results_frame = ctk.CTkScrollableFrame(results_container, fg_color="transparent")
         self.score_results_frame.pack(fill="both", expand=True)
@@ -198,7 +201,7 @@ class Top20Mixin:
             # Never let a fundamentals outage look like a silent wall of 0%s.
             ctk.CTkLabel(self.score_results_frame,
                          text=("WARNING: fundamentals sources were unavailable this run "
-                               "(Fund./Data columns are empty) - ranking used Technical + Momentum + Risk + Beta only."),
+                               "(Fund./Data columns are empty) - ranking used the other parts only (Technical, News, Momentum, Risk, Beta, Ownership)."),
                          text_color=Theme.YELLOW, font=ctk.CTkFont(size=12, weight="bold"),
                          wraplength=900, justify="left").pack(fill="x", pady=(0, 6), padx=4)
         elif getattr(self, "_top20_fund_partial", False):
@@ -257,6 +260,10 @@ class Top20Mixin:
             b_txt = f"{b_pctv:.0f}%" if beta_v is not None else "-"
             b_col2 = Theme.GREEN if b_pctv >= 60 else Theme.YELLOW if b_pctv >= 40 else Theme.RED
             ctk.CTkLabel(row, text=b_txt, font=ctk.CTkFont(size=11, weight="bold"), text_color=b_col2, width=55).pack(side="left", padx=5, pady=6)
+            for v in (stock.get('news'), stock.get('ownership')):   # '-' = no data: weight shared out
+                vc = Theme.TEXT_MUTED if v is None else Theme.GREEN if v >= 60 else Theme.YELLOW if v >= 40 else Theme.RED
+                ctk.CTkLabel(row, text="-" if v is None else f"{v:.0f}%", font=ctk.CTkFont(size=11, weight="bold"),
+                             text_color=vc, width=55).pack(side="left", padx=5, pady=6)
             ctk.CTkLabel(row, text=f"{stock['combined']:.1f}%", font=ctk.CTkFont(size=12, weight="bold"), text_color=c_color, width=70).pack(side="left", padx=5, pady=6)
             cov_v = (stock.get('coverage', 0) or 0) * 100
             cov_color = Theme.GREEN if cov_v >= 85 else Theme.YELLOW if cov_v >= 55 else Theme.RED
@@ -357,7 +364,8 @@ class Top20Mixin:
                     w.writerow(["Rank", "Ticker", "Company", "Market", "Price",
                                 "Fundamental % (coverage-adj)", "Fundamental % (raw)", "Technical %",
                                 "Momentum % (trend)", "Risk % (higher=safer)", "Beta",
-                                "Beta % (higher=higher score)", "Data Coverage %", "Combined Score %",
+                                "Beta % (higher=higher score)", "News %", "Ownership %",
+                                "Data Coverage %", "Combined Score %",
                                 "Rating"])
                     for rank, stock in enumerate(self.scored_stocks, 1):
                         combined = stock['combined']
@@ -369,6 +377,7 @@ class Top20Mixin:
                                     f"{stock['technical']:.1f}", f"{(stock.get('momentum', 0) or 0):.1f}",
                                     f"{stock.get('risk', 0):.1f}", f"{beta:.2f}" if beta is not None else "",
                                     f"{(stock.get('beta_pct', 0) or 0):.1f}",
+                                    *("" if stock.get(k) is None else f"{stock[k]:.1f}" for k in ("news", "ownership")),
                                     f"{(stock.get('coverage', 0) or 0) * 100:.0f}",
                                     f"{stock['combined']:.1f}", rating])
                 messagebox.showinfo("Success", f"CSV exported to:\n{fpath}")

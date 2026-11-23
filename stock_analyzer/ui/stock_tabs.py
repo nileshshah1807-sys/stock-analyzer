@@ -5,7 +5,7 @@ import pandas as pd
 import threading
 import webbrowser
 from stock_analyzer.analysis.scoring import FundamentalAnalysis
-from stock_analyzer.config import APP_VERSION_NUM, RATING_NEUTRAL, RATING_POSITIVE, RATING_STRONG
+from stock_analyzer.config import APP_VERSION_NUM, RATING_NEUTRAL, RATING_POSITIVE, RATING_STRONG, SCORE_FORMULA
 from stock_analyzer.pipeline import overview_cards, pe_basis_note, technical_summary
 from stock_analyzer.sources.news import NewsFetcher
 from stock_analyzer.theme import Theme
@@ -159,7 +159,7 @@ class StockTabsMixin:
             return
         scroll = ctk.CTkScrollableFrame(tab)
         scroll.pack(fill="both", expand=True)
-        # identical inputs + 50/20/10/10/10 blend as the Daily Top 20
+        # identical inputs + 30/20/10/10/10/10/10 blend as the Daily Top 20
         sc = self._single_stock_scores()
         f_details, f_cov = sc["f"][3], sc["f"][4]
         t_pct, t_details = sc["t"][2], sc["t"][3]
@@ -190,7 +190,7 @@ class StockTabsMixin:
             # zone wording - a 60% Momentum is not a call on the stock
             zone = zones[0] if pct >= 80 else zones[1] if pct >= 60 else zones[2] if pct >= 40 else zones[3] if pct >= 20 else zones[4]
             ctk.CTkLabel(card, text=zone, font=ctk.CTkFont(size=14, weight="bold"), text_color=clr).pack(pady=(0, 8))
-            for m, v, sig, pts in details[:12]:   # 12: Indian stocks add promoter + pledge rows
+            for m, v, sig, pts in details[:12]:
                 ctk.CTkLabel(card, text=f"{m:18s} {v:>12s}  {sig}  ({pts}pts)", anchor="w", font=ctk.CTkFont(family="Consolas", size=12)).pack(anchor="w", padx=20)
             ctk.CTkLabel(card, text="").pack(pady=3)
         score_card(scroll, f"Fundamental Score ({fam_name} rules, x {f_cov * 100:.0f}% data coverage)",
@@ -203,6 +203,24 @@ class StockTabsMixin:
                      for m, v, sig, pts in b_details]
         score_card(scroll, "Beta Score (higher beta = higher score)", b_pct, beta_rows,
                    ("EXPLOSIVE", "AGGRESSIVE", "ACTIVE", "DEFENSIVE", "LOW"))
+        india = str(self.current_ticker or "").endswith((".NS", ".BO"))
+        missing = []
+        if sc.get("n"):
+            score_card(scroll, "News Score (positive minus negative headlines)", sc["n"][0], sc["n"][1],
+                       ("POSITIVE", "UPBEAT", "MIXED", "DOWNBEAT", "NEGATIVE"))
+        else:
+            missing.append("News (no recent headlines)")
+        if sc.get("o"):
+            score_card(scroll, "Ownership Score (" + ("promoter stake after pledged shares)" if india
+                                                     else "institutions + mutual funds holding)"),
+                       sc["o"][0], sc["o"][1], ("VERY HIGH", "HIGH", "MODERATE", "LOW", "VERY LOW"))
+        else:
+            missing.append("Ownership (" + ("no promoter group, or no promoter data)" if india
+                                             else "no institution-holding figure)"))
+        if missing:
+            ctk.CTkLabel(scroll, text="Not scored: " + "; ".join(missing)
+                         + " - its 10% is shared over the other parts.",
+                         text_color=Theme.TEXT_MUTED, font=ctk.CTkFont(size=11)).pack(anchor="w", padx=14, pady=4)
         overall_card = ctk.CTkFrame(scroll, border_width=2, border_color=Theme.ACCENT)
         overall_card.pack(fill="x", padx=10, pady=12)
         oclr = Theme.GREEN if overall >= RATING_STRONG else Theme.YELLOW if overall >= RATING_NEUTRAL else Theme.RED
@@ -210,8 +228,7 @@ class StockTabsMixin:
         ctk.CTkLabel(overall_card, text=f"{overall:.0f}%", font=ctk.CTkFont(size=52, weight="bold"), text_color=oclr).pack()
         overall_rating, _ = self._rating_for(overall)   # app-wide 70/55/40 scale
         ctk.CTkLabel(overall_card, text=overall_rating, font=ctk.CTkFont(size=20, weight="bold"), text_color=oclr).pack(pady=(0, 4))
-        ctk.CTkLabel(overall_card, text=("0.50 x Fundamental (coverage-adj) + 0.20 x Technical + 0.10 x Momentum"
-                                         " + 0.10 x Risk + 0.10 x Beta  -  same formula as the Daily Top 20"),
+        ctk.CTkLabel(overall_card, text=SCORE_FORMULA + "  -  same formula as the Daily Top 20",
                      font=ctk.CTkFont(size=11), text_color=Theme.TEXT_MUTED).pack(pady=(0, 12))
     # ---- News ----
     def update_news(self):

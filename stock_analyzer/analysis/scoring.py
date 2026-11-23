@@ -4,7 +4,9 @@ import numpy as np
 import pandas as pd
 import re
 from stock_analyzer.analysis.indicators import TechnicalIndicators
-from stock_analyzer.config import _BUILTIN_US_ETFS
+from stock_analyzer.config import (
+    TOP20_W_BETA, TOP20_W_FUND, TOP20_W_MOM, TOP20_W_NEWS, TOP20_W_OWN, TOP20_W_RISK, TOP20_W_TECH,
+    _BUILTIN_US_ETFS)
 from stock_analyzer.utils import _company_key, _safe_num, format_debt_equity
 
 def beta_from_closes(closes, bench, min_pts=60):
@@ -206,29 +208,6 @@ def _dedupe_top(scored, limit=20):
 
 # ---------- Fundamental ----------
 class FundamentalAnalysis:
-    # promoter stake (% of all shares) -> points, label; pledged (% of the
-    # promoters' own shares) -> penalty, label. Tune here.
-    PROMOTER_TIERS = ((60, 10, "High (60%+)"), (50, 8, "Strong (50%+)"), (35, 6, "Moderate (35%+)"),
-                      (20, 3, "Low (20%+)"), (0, 0, "Very low (under 20%)"))
-    PLEDGE_TIERS = ((50, 15, "Very high pledge"), (25, 10, "High pledge"), (10, 6, "Moderate pledge"),
-                    (0, 3, "Some pledge"))
-    @staticmethod
-    def promoter_points(info):
-        """((holding %, points, label), (pledged %, penalty, label) or None),
-        or None when there is no promoter data or no promoter group (under
-        1%: ITC reports 0.02% - professionally run companies are not marked
-        down for having no promoter)."""
-        hold = _safe_num((info or {}).get("promoterHolding"))
-        if hold is None or hold < 1:
-            return None
-        pts, label = next((p, lab) for cut, p, lab in FundamentalAnalysis.PROMOTER_TIERS if hold >= cut)
-        pled = _safe_num(info.get("promoterPledged"))
-        if pled is None:
-            return (hold, pts, label), None
-        if pled <= 0:
-            return (hold, pts, label), (0.0, 0, "None pledged")
-        pen, plab = next((p, lab) for cut, p, lab in FundamentalAnalysis.PLEDGE_TIERS if pled >= cut)
-        return (hold, pts, label), (pled, pen, f"{plab} (-{pen})")
     @staticmethod
     def promoter_rows(info):
         """The Fundamental tab's promoter section ({} for stocks without data)."""
@@ -457,27 +436,12 @@ class FundamentalAnalysis:
                     details.append(("Earnings", f"EPS {eps:.2f}", "Loss-making (-15)", -15))
             except Exception:
                 pass
-        # (3) Promoter skin in the game (Indian disclosures; US stocks have no
-        #     promoter group, so neither check runs there). A bigger promoter
-        #     stake earns points; pledged promoter shares COST points - a falling
-        #     price can trigger margin calls and forced selling. Under 1% = no
-        #     promoter group (professionally run, e.g. ITC 0.02%): not scored.
-        promoter = FundamentalAnalysis.promoter_points(info)
-        if promoter:
-            (hold, s, label), pledge = promoter
-            max_score += 10
-            score += s
-            details.append(("Promoter Holding", f"{hold:.2f}%", label, s))
-            if pledge:
-                pled, pen, label = pledge
-                score = max(0, score - pen)
-                details.append(("Promoter Pledge", f"{pled:.2f}% of promoter shares", label, -pen))
         # (1) Coverage: max_score only counts metrics that were present, so a
         #     thin-data stock could fake 100%. Coverage (0..1) tells the caller
         #     how much information the score stands on - out of the checks that
         #     APPLY to this sector (a bank isn't 'missing' a current ratio).
-        applicable = 1 + (1 if promoter else 0) + sum(
-            1 for k in ("pe", "pb", "roe", "de", "pm", "rg", "cr", "peg") if rules.get(k) is not None)
+        applicable = 1 + sum(1 for k in ("pe", "pb", "roe", "de", "pm", "rg", "cr", "peg")
+                             if rules.get(k) is not None)
         coverage = min(1.0, max_score / (applicable * 10.0))
         pct = (score / max_score * 100) if max_score > 0 else 0
         pct = max(0.0, min(100.0, pct))
@@ -758,3 +722,80 @@ class RiskScore:
             return 0, 0, 0.0, details, metrics
         pct = (score / max_score * 100) if max_score > 0 else 0.0
         return score, max_score, pct, details, metrics
+
+
+# ---------- News (10%) ----------
+class NewsScore:
+    """Positive minus negative headlines, from the newest MAX headlines
+    through the app's local headline engine (AI Summary): 50 = balanced or no
+    sentiment words. SHRINK pulls a thin signal toward neutral - 3 positive
+    words used to score a flat 100: now 3/0 = 67, 10/0 = 81, 5/5 = 50."""
+    MAX = 15
+    SHRINK = 6
+    @staticmethod
+    def get_score(news):
+        """(pct, details, positive, negative), or None when there is no news."""
+        from stock_analyzer.ai import AISummarizer   # ai imports this module
+        titles = [str((n or {}).get("title") or "") for n in (news or [])][:NewsScore.MAX]
+        titles = [t for t in titles if t and t != "No title"]
+        if not titles:
+            return None
+        pos = neg = 0
+        for t in titles:
+            p, q = AISummarizer.headline_sentiment(t)
+            pos, neg = pos + p, neg + q
+        pct = 50.0 + 50.0 * (pos - neg) / (pos + neg + NewsScore.SHRINK)
+        label = ("Positive" if pct >= 60 else "Negative" if pct <= 40 else "Mixed / neutral")
+        det = [("Headlines read", str(len(titles)), "", 0),
+               ("Positive points", str(pos), "", 0), ("Negative points", str(neg), "", 0),
+               ("News tone", f"{pct:.0f}%", label, round(pct / 10))]
+        return pct, det, pos, neg
+
+
+# ---------- Ownership (10%) ----------
+class OwnershipScore:
+    """India: the promoter group's stake after removing pledged shares (60% or
+    more of all shares = 100). US: institutions + mutual funds holding (Yahoo's
+    'held by institutions', which counts every 13F filer - fund companies
+    included; 80% or more = 100). Linear below. None when there is no figure,
+    or (India) no promoter group at all - professionally run companies such
+    as ITC (0.02%) are not marked down for it."""
+    IN_FULL = 60.0
+    US_FULL = 80.0
+    @staticmethod
+    def get_score(info, is_india):
+        """(pct, details), or None."""
+        info = info or {}
+        if is_india:
+            hold = _safe_num(info.get("promoterHolding"))
+            if hold is None or hold < 1:
+                return None
+            pled = _safe_num(info.get("promoterPledged"))
+            free = hold * (1 - (pled or 0) / 100)
+            pct = min(100.0, free / OwnershipScore.IN_FULL * 100)
+            det = [("Promoter holding", f"{hold:.2f}%", "", 0),
+                   ("Pledged (of promoter shares)", "N/A" if pled is None else f"{pled:.2f}%",
+                    "" if not pled else "reduces the stake", 0),
+                   ("Unpledged promoter stake", f"{free:.2f}%", f"full marks at {OwnershipScore.IN_FULL:.0f}%",
+                    round(pct / 10))]
+            return pct, det
+        inst = _safe_num(info.get("heldPercentInstitutions"))
+        if inst is None or inst <= 0:
+            return None
+        held = min(inst * 100, 100.0)    # a fraction; above 100% happens with short interest
+        pct = min(100.0, held / OwnershipScore.US_FULL * 100)
+        return pct, [("Institutions + mutual funds", f"{held:.1f}%",
+                      f"full marks at {OwnershipScore.US_FULL:.0f}%", round(pct / 10))]
+
+
+def blend_overall(f_used, tech, mom, risk, beta, news=None, own=None):
+    """The Overall score on every screen: 30% Fundamentals (coverage-adjusted)
+    + 20% Technical + 10% each Momentum, Risk, Beta, News and Ownership. A
+    News / Ownership part with no data (None) is left out and its weight
+    shared over the others."""
+    parts = [(f_used, TOP20_W_FUND), (tech, TOP20_W_TECH), (mom or 0.0, TOP20_W_MOM),
+             (risk, TOP20_W_RISK), (beta, TOP20_W_BETA), (news, TOP20_W_NEWS), (own, TOP20_W_OWN)]
+    used = [(v, w) for v, w in parts if v is not None]
+    total = sum(w for _, w in used)
+    return sum(v * w for v, w in used) / total if total else 0.0
+

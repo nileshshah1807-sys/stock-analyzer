@@ -20,7 +20,8 @@ HISTORY_MAX = 250                  # scans kept in the history
 # what a results row needs to be shown, exported and tracked (the price frame
 # and the full info dict stay in memory only)
 ROW_KEYS = ("ticker", "company", "market", "price", "price_num", "fundamental", "fundamental_adj",
-            "technical", "momentum", "risk", "beta", "beta_pct", "beta_src", "combined", "coverage",
+            "technical", "momentum", "risk", "beta", "beta_pct", "beta_src", "news", "ownership",
+            "combined", "coverage",
             "family", "sector_relative")
 
 

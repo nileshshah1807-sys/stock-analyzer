@@ -73,8 +73,11 @@ def mkframe(drift, seed=42, price=100.0, vol=2e6, n=260, noise=0.011):
 
 
 def blend(s, fund_key="fundamental_adj"):
-    return (s[fund_key] * 0.50 + s["technical"] * 0.20 + s["momentum"] * 0.10 + s["risk"] * 0.10
-            + s.get("beta_pct", 0.0) * 0.10)
+    """30/20/10/10/10/10/10; a missing News / Ownership part shares its weight out."""
+    parts = [(s[fund_key], 0.30), (s["technical"], 0.20), (s["momentum"], 0.10), (s["risk"], 0.10),
+             (s.get("beta_pct", 0.0), 0.10), (s.get("news"), 0.10), (s.get("ownership"), 0.10)]
+    used = [(v, w) for v, w in parts if v is not None]
+    return sum(v * w for v, w in used) / sum(w for _, w in used)
 
 
 # ------------------------------------------------------------ degraded vs healthy

@@ -10,10 +10,10 @@ import pandas as pd
 import yfinance as yf
 from stock_analyzer.analysis.indicators import TechnicalIndicators
 from stock_analyzer.analysis.scoring import (
-    BetaScore, FundamentalAnalysis, MomentumScore, RiskScore, TechnicalScore)
+    BetaScore, FundamentalAnalysis, MomentumScore, NewsScore, OwnershipScore, RiskScore, TechnicalScore,
+    blend_overall)
 from stock_analyzer.config import (
-    CACHE_DIR, RATING_NEUTRAL, RATING_POSITIVE, RATING_STRONG, SCORE_WINDOW_DAYS, TOP20_W_BETA,
-    TOP20_W_FUND, TOP20_W_MOM, TOP20_W_RISK, TOP20_W_TECH)
+    CACHE_DIR, RATING_NEUTRAL, RATING_POSITIVE, RATING_STRONG, SCORE_WINDOW_DAYS)
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources.calendars import nse_holidays
 from stock_analyzer.sources.news import NewsFetcher
@@ -160,10 +160,11 @@ def rating_for(combined):
     return "WEAK", "#ff3333"
 
 def single_stock_scores(ticker, info, data, score_data=None, bench=None, db_meta=None,
-                        sector_stats=None):
+                        sector_stats=None, news=None):
     """Score one stock with the SAME inputs and blend as the Daily Top 20 -
     last ~1y of bars, own-index benchmark (momentum relative strength +
-    Dimson beta), sector-aware fundamentals, and the 50/20/10/10/10 weights.
+    Dimson beta), sector-aware fundamentals, the stock's headlines and its
+    ownership, blended 30/20/10/10/10/10/10 (analysis.scoring.blend_overall).
     One stock, one score, on every screen."""
     ticker = str(ticker or "")
     info = info or {}
@@ -180,11 +181,12 @@ def single_stock_scores(ticker, info, data, score_data=None, bench=None, db_meta
     beta, beta_src = BetaScore.select(data["Close"], bench, info.get("beta"))
     b = BetaScore.get_score(beta)
     f_used = f[2] * f[4]
-    overall = (f_used * TOP20_W_FUND + t[2] * TOP20_W_TECH + m[2] * TOP20_W_MOM
-               + r[2] * TOP20_W_RISK + b[2] * TOP20_W_BETA)
+    n = NewsScore.get_score(news)
+    o = OwnershipScore.get_score(info, ticker.endswith((".NS", ".BO")))
+    overall = blend_overall(f_used, t[2], m[2], r[2], b[2], n[0] if n else None, o[0] if o else None)
     rel = bool(peers) and max(peers.get("n_pe") or 0, peers.get("n_pb") or 0) \
         >= FundamentalAnalysis.PEER_MIN
-    return {"f": f, "t": t, "m": m, "r": r, "b": b, "beta": beta, "beta_src": beta_src,
+    return {"f": f, "t": t, "m": m, "r": r, "b": b, "n": n, "o": o, "beta": beta, "beta_src": beta_src,
             "f_used": f_used, "overall": overall, "family": family, "sector_relative": rel,
             "bars": len(data), "window_end": data.index[-1] if len(data) else None,
             "bench_name": (BetaScore.BENCH_NAME.get(BetaScore.bench_key(ticker))

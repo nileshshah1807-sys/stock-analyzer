@@ -147,7 +147,7 @@ def _load(ticker, period):
 
 def _scores(ticker, r):
     return single_stock_scores(ticker, r["info"], r["data"], r["score_data"], r["bench"],
-                               _db().get(ticker), load_sector_stats())
+                               _db().get(ticker), load_sector_stats(), r["news"])
 
 def _round(series, nd=4):
     return [None if v != v else round(float(v), nd) for v in series]
@@ -202,6 +202,8 @@ def stock(ticker: str, period: str = "1y"):
         "technical": technical_summary(data),
         "scores": {"fund": {"pct": sc["f_used"], "coverage": sc["f"][4], "details": sc["f"][3]},
                    "tech": part(sc["t"]), "mom": part(sc["m"]), "risk": part(sc["r"]), "beta": part(sc["b"]),
+                   "news": {"pct": sc["n"][0], "details": sc["n"][1]} if sc["n"] else None,
+                   "own": {"pct": sc["o"][0], "details": sc["o"][1]} if sc["o"] else None,
                    "overall": sc["overall"], "rating": rating_for(sc["overall"])[0],
                    "family": FundamentalAnalysis.FAMILY_NAMES.get(sc["family"], "General"),
                    "sector_relative": sc["sector_relative"], "bars": sc["bars"],
