@@ -9,7 +9,8 @@ import time
 import yfinance as yf
 from stock_analyzer.analysis.scoring import (
     BetaScore, FundamentalAnalysis, MomentumScore, RiskScore, TechnicalScore, _dedupe_top,
-    top20_is_scannable_stock, top20_mcap_bucket)
+    top20_is_scannable_stock, top20_mcap_bucket,
+    NewsScore, OwnershipScore, blend_overall)
 from stock_analyzer import scan_store
 from stock_analyzer.config import (
     CACHE_DIR, INDIA_TICKERS, RATING_POSITIVE, TOP20_BSE_CAP, TOP20_BSE_FALLBACK_MAX, TOP20_BSE_FALLBACK_MIN_CR,
@@ -17,13 +18,16 @@ from stock_analyzer.config import (
     TOP20_DEEP_PER_SEGMENT, TOP20_DEEP_WORKERS, TOP20_INFO_TTL, TOP20_INR_PER_USD,
     TOP20_IN_CAP, TOP20_MIN_ADV_IN, TOP20_MIN_ADV_US, TOP20_MIN_BARS, TOP20_MIN_PRICE_IN,
     TOP20_MIN_PRICE_US, TOP20_PRICE_PERIOD, TOP20_US_CAP, TOP20_W_BETA, TOP20_W_FUND,
-    TOP20_W_MOM, TOP20_W_RISK, TOP20_W_TECH, US_TICKERS, _BUILTIN_US_ETFS, _INFO_CACHE_KEYS)
+    TOP20_W_MOM, TOP20_W_NEWS, TOP20_W_OWN, TOP20_W_RISK, TOP20_W_TECH, US_TICKERS, _BUILTIN_US_ETFS,
+    _INFO_CACHE_KEYS)
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources.exchanges import build_isin_cross_map, load_symbol_master_cache
 from stock_analyzer.sources.india import (
     fetch_bse_history, fetch_india_official_info, fetch_screener_fundamentals, unify_indian_pe)
+from stock_analyzer.sources.news import NewsFetcher
 from stock_analyzer.sources.symbols import yahoo_symbol
-from stock_analyzer.sources.yahoo import fetch_us_deep_fundamentals, fetch_yahoo_quotes_batch
+from stock_analyzer.sources.yahoo import (
+    _yahoo_quote_session, fetch_us_deep_fundamentals, fetch_yahoo_quotes_batch)
 from stock_analyzer.utils import _is_rate_limit, _yf_info_normalized
 
 class Top20ScanMixin:
@@ -481,14 +485,24 @@ class Top20ScanMixin:
                 data["Close"] if data is not None else None, bmk, info.get("beta"))
             b_score, b_max, b_pct, b_details = BetaScore.get_score(beta_val)
             f_used = f_pct * f_cov
-            combined_score = ((f_used * TOP20_W_FUND) + (t_pct * TOP20_W_TECH)
-                              + ((m_pct or 0.0) * TOP20_W_MOM) + (r_pct * TOP20_W_RISK)
-                              + (b_pct * TOP20_W_BETA))
+            db_name = (getattr(self, "ticker_db", {}) or {}).get(ticker, {}).get("name")
+            # News (10%): headlines are one request per stock, so only the deep
+            # pass reads them - the provisional ranking shares their weight out
+            n_pct = None
+            if deep:
+                try:
+                    nres = NewsScore.get_score(NewsFetcher.get_news(
+                        ticker, info.get("longName") or db_name or "", max_articles=NewsScore.MAX))
+                    n_pct = nres[0] if nres else None
+                except Exception:
+                    n_pct = None
+            ores = OwnershipScore.get_score(info, ticker.endswith((".NS", ".BO")))   # Ownership (10%)
+            o_pct = ores[0] if ores else None
+            combined_score = blend_overall(f_used, t_pct, m_pct, r_pct, b_pct, n_pct, o_pct)
             try:
                 price = float(data["Close"].iloc[-1])
             except Exception:
                 price = 0
-            db_name = (getattr(self, "ticker_db", {}) or {}).get(ticker, {}).get("name")
             company = info.get('longName') or info.get('shortName') or db_name or ticker
             if ticker.endswith(".BO"):
                 grp = info.get("bseGroup") or (getattr(self, "ticker_db", {}) or {}).get(ticker, {}).get("group", "")
@@ -511,6 +525,7 @@ class Top20ScanMixin:
                     'technical': t_pct,
                     'combined': combined_score, 'risk': r_pct, 'momentum': m_pct or 0.0,
                     'beta': beta_val, 'beta_pct': b_pct, 'beta_src': beta_src,
+                    'news': n_pct, 'ownership': o_pct,
                     'family': family,
                     'sector_relative': bool(peers) and max(peers.get("n_pe") or 0, peers.get("n_pb") or 0)
                     >= FundamentalAnalysis.PEER_MIN,
@@ -556,6 +571,13 @@ class Top20ScanMixin:
         # ---- Phase 0: benchmark indices for the relative-strength check ----
         bench = self._top20_benchmark_closes()
         self._bench_closes_map = bench   # also feeds the new Beta bucket
+        # Yahoo's crumb handshake BEFORE the 10k-ticker price download: after it,
+        # a cloud IP is rate-limited (429 every night Nov 9-21) and the bulk
+        # fundamentals seed found no session. The crumb stays valid 30 min.
+        try:
+            _yahoo_quote_session()
+        except Exception:
+            pass
         # ---- Phase 1: batched price download (1y) + technical scores ----
         price_map = self._batch_download_prices(tickers)
         self._official_history_fallback(tickers, price_map)
@@ -785,14 +807,17 @@ class Top20ScanMixin:
             log.warning("Top-20: fundamentals broadly unavailable - redistributing weight to Tech+Mom+Risk")
             for s in scored:
                 cov = s.get('coverage') or 0
+                nw, ow = s.get('news'), s.get('ownership')
                 avail = ((TOP20_W_FUND * cov) + TOP20_W_TECH + TOP20_W_MOM + TOP20_W_RISK
-                         + (TOP20_W_BETA if s.get('beta') is not None else 0))
+                         + (TOP20_W_BETA if s.get('beta') is not None else 0)
+                         + (TOP20_W_NEWS if nw is not None else 0) + (TOP20_W_OWN if ow is not None else 0))
                 if avail > 0:
                     s['combined'] = ((s.get('fundamental_adj', s['fundamental']) * TOP20_W_FUND)
                                      + s['technical'] * TOP20_W_TECH
                                      + s.get('momentum', 0.0) * TOP20_W_MOM
                                      + s['risk'] * TOP20_W_RISK
-                                     + s.get('beta_pct', 0.0) * TOP20_W_BETA) / avail
+                                     + s.get('beta_pct', 0.0) * TOP20_W_BETA
+                                     + (nw or 0.0) * TOP20_W_NEWS + (ow or 0.0) * TOP20_W_OWN) / avail
         elif self._top20_fund_partial:
             log.info("Top-20: partial fundamentals (official exchange PE/EPS only)")
         self._save_info_cache()

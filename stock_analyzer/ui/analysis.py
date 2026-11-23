@@ -82,7 +82,7 @@ class AnalysisMixin:
             self.after(0, lambda: self.status_var.set(f"OK {ticker} | {len(data)} bars | {len(news)} news"))
             self.after(0, lambda: self.toast(f"{ticker} loaded", Theme.GREEN))
         except Exception as e:
-            log.exception("fetch failed")
+            log.exception(f"fetch failed for {ticker}")
             data, info = DataCache.load_stock_data(ticker, allow_stale=True)
             if data is not None:
                 self.current_data = _clean_price_frame(data)
@@ -96,6 +96,9 @@ class AnalysisMixin:
                 self.after(0, lambda: self.status_var.set(f"Offline {ticker} loaded"))
             else:
                 err = str(e)
+                if err == "No data":   # every price source came back empty
+                    err = (f"No price history for {ticker} right now. The data sites may be limiting "
+                           f"requests - try again in a minute. If it keeps failing, check the symbol.")
                 self.after(0, lambda: messagebox.showerror("Error", f"Failed: {err}"))
                 self.after(0, lambda: self.status_var.set("Error"))
         finally:
@@ -112,7 +115,7 @@ class AnalysisMixin:
         return single_stock_scores(
             ticker, self.current_info, self.current_data, getattr(self, "current_score_data", None),
             getattr(self, "current_bench", None), (getattr(self, "ticker_db", {}) or {}).get(ticker),
-            self._load_sector_stats())
+            self._load_sector_stats(), getattr(self, "current_news", None))
     def _freshness_text(self):
         """(one-line data-freshness label, colour) for the analysed stock."""
         meta = getattr(self, "current_meta", None) or {}

@@ -7,7 +7,9 @@ from stock_analyzer.sources.india import (
     fetch_nse_fundamentals, fetch_nse_history, fetch_screener_fundamentals, unify_indian_pe)
 from stock_analyzer.sources.symbols import yahoo_candidates
 from stock_analyzer.sources.yahoo import fetch_yahoo_chart_history, fetch_yahoo_quotes_batch
-from stock_analyzer.utils import _safe_num, run_parallel
+import json
+from datetime import date, timedelta
+from stock_analyzer.utils import _http_get, _safe_num, run_parallel
 
 _LIVE_PRICE_KEYS = ("regularMarketPrice", "regularMarketChange", "regularMarketChangePercent",
                     "regularMarketPreviousClose", "regularMarketOpen",
@@ -62,10 +64,36 @@ def fetch_live_price_snapshot(ticker, cross=None):
         snap["quoteSource"] = source
     return snap
 
+_NASDAQ_DAYS = {"1mo": 31, "3mo": 92, "6mo": 183, "1y": 366, "2y": 731, "5y": 1827, "max": 3653}
+
+def fetch_nasdaq_history(ticker, period="1y"):
+    """Daily OHLCV for a US stock from nasdaq.com's own history API - the US
+    backup when Yahoo throttles BOTH yfinance and its v8 chart endpoint (seen
+    Nov 2026: SEIC and MEDP failed with 'No data' while Nasdaq answered).
+    Up to 10 years ('max' = 10y). Empty frame on failure."""
+    days = _NASDAQ_DAYS.get(str(period), 366)
+    end = date.today()
+    sym = str(ticker).upper().strip().replace("-", ".")     # Nasdaq spells BRK.B
+    raw = _http_get(f"https://api.nasdaq.com/api/quote/{sym}/historical?assetclass=stocks"
+                    f"&fromdate={end - timedelta(days=days)}&todate={end}&limit=9999",
+                    timeout=20, referer="https://www.nasdaq.com/", accept="application/json")
+    try:
+        rows = ((json.loads(raw).get("data") or {}).get("tradesTable") or {}).get("rows") or []
+    except Exception:
+        return pd.DataFrame()
+    num = lambda v: _safe_num(str(v or "").replace("$", ""))
+    recs = [(pd.to_datetime(r.get("date"), format="%m/%d/%Y", errors="coerce"),
+             num(r.get("open")), num(r.get("high")), num(r.get("low")), num(r.get("close")),
+             num(r.get("volume")) or 0.0) for r in rows if isinstance(r, dict)]
+    df = pd.DataFrame([x for x in recs if x[0] is not pd.NaT and x[4] is not None],
+                      columns=["Date", "Open", "High", "Low", "Close", "Volume"])
+    return df.set_index("Date").sort_index() if len(df) else pd.DataFrame()
+
 def fetch_price_history(ticker, period="1y", cross=None):
     """Price-history orchestrator with authentic fallbacks:
       1. yfinance (normal path; BSE scrips under Yahoo's scrip-ID symbol),
       2. Yahoo's open v8 chart endpoint (when the yfinance library trips),
+      2b. US: nasdaq.com's own daily history (Yahoo throttled both of those),
       3. the OFFICIAL nseindia.com daily history (full OHLCV) for an NSE
          symbol or a BSE scrip's NSE twin - Yahoo has no history for about
          half of the SME listings,
@@ -98,6 +126,12 @@ def fetch_price_history(ticker, period="1y", cross=None):
             return best
     except Exception:
         pass
+    if not india:
+        try:
+            if keep(fetch_nasdaq_history(t, period)):
+                return best
+        except Exception:
+            pass
     if india:
         cross = cross or {}
         if t.endswith(".NS"):

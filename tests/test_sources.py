@@ -479,3 +479,38 @@ def test_search_us_company_not_buried_by_indian_tickers():
     r = lambda q: [t for t, _ in utils.rank_ticker_matches(db, q, limit=15)]
     assert "MEDP" in r("med") and r("medp")[0] == "MEDP"
     assert r("cin")[:2] == ["CINEX.NS", "CTAS"] and r("cintas") == ["CTAS"]
+
+
+def test_us_prices_fall_back_to_nasdaq_when_yahoo_is_throttled(monkeypatch):
+    """Nov 2026: SEIC / MEDP failed with 'No data' - Yahoo throttled both
+    yfinance and its v8 chart API, and US stocks had no other source."""
+    from stock_analyzer.sources import prices
+    monkeypatch.setattr(prices, "yf", types.SimpleNamespace(
+        Ticker=lambda s: types.SimpleNamespace(history=lambda **k: pd.DataFrame())))
+    monkeypatch.setattr(prices, "fetch_yahoo_chart_history", lambda *a, **k: pd.DataFrame())
+    asked = []
+    rows = [{"date": "11/20/2026", "open": "$103.44", "high": "$104.38", "low": "$100.48", "close": "$100.75",
+             "volume": "944,357"},
+            {"date": "11/19/2026", "open": "$101.00", "high": "$103.90", "low": "$100.10", "close": "$103.10",
+             "volume": "N/A"}]
+    monkeypatch.setattr(prices, "_http_get", lambda url, **k: asked.append(url) or json.dumps(
+        {"data": {"tradesTable": {"rows": rows}}}))
+    df = prices.fetch_price_history("BRK-B", "1y")
+    assert "/quote/BRK.B/historical" in asked[0], "Nasdaq spells share classes with a dot"
+    assert list(df["Close"]) == [103.10, 100.75] and df["Volume"].iloc[0] == 0.0 and df.index.is_monotonic_increasing
+
+
+def test_crumb_handshake_waits_out_a_rate_limit(monkeypatch):
+    """Nov 9-21 2026: four 429s inside 8 seconds - the nightly seed got 0 stocks."""
+    class Limited:
+        def open(self, req, timeout=None):
+            if "getcrumb" in getattr(req, "full_url", str(req)):
+                raise urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+    waits = []
+    monkeypatch.setattr(yahoo, "_yf_quote_session", {"opener": None, "crumb": None, "ts": 0.0, "ua": None})
+    monkeypatch.setattr(yahoo.browser_http, "available", lambda: True)
+    monkeypatch.setattr(yahoo.browser_http, "BrowserOpener", Limited)
+    monkeypatch.setattr(yahoo.urllib.request, "build_opener", lambda *a: Limited())
+    monkeypatch.setattr(yahoo.time, "sleep", waits.append)
+    assert yahoo._yahoo_quote_session() == (None, None)
+    assert [round(w) for w in waits] == [10, 20, 30, 40]

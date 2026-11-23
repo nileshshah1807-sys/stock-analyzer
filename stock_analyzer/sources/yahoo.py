@@ -57,7 +57,9 @@ def _yahoo_quote_session(force=False):
                 crumb = opener.open(req, timeout=10).read().decode("utf-8", "ignore").strip()
             except Exception as e:
                 log.info(f"Yahoo crumb handshake failed (try {hs+1}): {e}")   # info: the nightly log must show why
-                time.sleep(1.0 + hs * 1.5 + random.uniform(0, 0.5))
+                # a 429 is a rate limit: retrying within seconds never outlasts it
+                wait = 10.0 * (hs + 1) if getattr(e, "code", None) == 429 else 1.0 + hs * 1.5
+                time.sleep(wait + random.uniform(0, 0.5))
                 continue
             if not crumb or "{" in crumb or len(crumb) > 30:
                 time.sleep(0.8 + random.uniform(0, 0.4))
@@ -260,6 +262,7 @@ def fetch_yahoo_quote_summary(ticker):
                       ("priceToBook", ks.get("priceToBook")),
                       ("payoutRatio", ks.get("payoutRatio")),
                       ("beta", ks.get("beta")),
+                      ("heldPercentInstitutions", ks.get("heldPercentInstitutions")),   # Ownership part (US)
                       ("trailingPE", sd.get("trailingPE")),
                       ("dividendYield", sd.get("dividendYield")),
                       ("marketCap", sd.get("marketCap")),
