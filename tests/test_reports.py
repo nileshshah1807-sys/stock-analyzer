@@ -195,7 +195,7 @@ def test_top20_pdf_brand_formula_and_columns(harness, tmp_path):
     assert len(rdr.pages) == 4
     for i, page in enumerate(rdr.pages, 1):
         assert "DR. NILESH SHAH" in (page.extract_text() or ""), f"brand missing on page {i}"
-    assert "0.10 x Beta" in full and "Mom. /10" in full and "Risk /10" in full and "Beta /10" in full
+    assert "0.10 x Beta" in full and "Mom." in full and "Risk" in full and "Beta" in full and "out of 30" in full
     assert f"{APP_NAME} (v{APP_VERSION_NUM})" in full
 
 

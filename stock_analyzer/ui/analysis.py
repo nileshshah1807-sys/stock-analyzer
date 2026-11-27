@@ -22,6 +22,8 @@ class AnalysisMixin:
         if self._fetching:
             self.toast("Already fetching...", Theme.YELLOW)
             return
+        if hasattr(self, "_hide_autocomplete"):
+            self._hide_autocomplete()   # F5 / ANALYZE left the always-on-top suggestion list floating
         raw = self.ticker_var.get().strip().upper()
         # smart resolve: a bare Indian name or a BSE scrip code needs no suffix
         # (the official ticker db knows the listing); US tickers are untouched.

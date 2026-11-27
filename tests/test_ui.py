@@ -129,30 +129,25 @@ def test_home_movers_bse_prices_in_rupees(bare_app):
     assert "Rs 1300.00" in labels_of(fr)
 
 
-# ------------------------------------------------------------ chat
-def _chat_app(app, settings):
-    app.chat_display = ctk.CTkScrollableFrame(app)
-    app.chat_input_var = ctk.StringVar()
-    app.chat_history = []
-    app.settings = settings
-    app.current_data, app.current_info, app.current_ticker, app.current_news = _price_frame(), {}, "AAPL", []
-
-
+# ------------------------------------------------------------ AI Summary tab
 @gui
-def test_chat_openai_without_key_uses_local_engine(bare_app):
-    _chat_app(bare_app, {"ai_provider": "openai", "openai_key": "", "gemini_key": "fake-key"})
-    run_mainloop_until(bare_app, lambda: bare_app._chat_send("hello there"), lambda: len(bare_app.chat_history) >= 2)
-    assert len(bare_app.chat_history) >= 2, "no answer"
-    assert bare_app.chat_history[-1][1].startswith("Key stats")
-
-
-@gui
-def test_chat_local_answer_is_neutral(bare_app):
-    _chat_app(bare_app, {"ai_provider": "local"})
-    run_mainloop_until(bare_app, lambda: bare_app._chat_send("How strong is it?"),
-                       lambda: len(bare_app.chat_history) >= 2)
-    ans = bare_app.chat_history[-1][1]
-    assert "not a recommendation" in ans and "BUY" not in ans and "AVOID" not in ans
+def test_ai_summary_tab_shows_the_brief_and_openai_without_key_stays_local(bare_app, tmp_path, monkeypatch):
+    from stock_analyzer import pipeline
+    monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path))
+    app = bare_app
+    app.tabs = ctk.CTkTabview(app)
+    app.tabs.add("AI Summary")
+    app.settings = {"ai_provider": "openai", "openai_key": "", "gemini_key": "fake-key"}
+    app.current_data, app.current_info, app.current_ticker = make_frame(np.linspace(100, 130, 260)), {}, "AAPL"
+    app.current_news = [{"title": "Apple beats estimates, raises guidance", "publisher": "Reuters"}]
+    app.current_ai_summary = None
+    shown_now = lambda: " ".join(labels_of(app.tabs.tab("AI Summary")))
+    run_mainloop_until(app, app.update_ai_summary, lambda: "Score at a glance" in shown_now())
+    res = app.current_ai_summary
+    assert res and res["engine"] == "local" and res["ai_text"] is None, "OpenAI chosen without its key must stay local"
+    shown = shown_now()
+    assert "Score at a glance" in shown and "Price trend" in shown and "What the news says" in shown
+    assert res["brief"]["headline"] in shown and "Apple beats estimates" in shown
 
 
 # ------------------------------------------------------------ busy guards
@@ -429,7 +424,6 @@ def _fill(app, data, info):
                          "link": "", "source": "Google News"}]
     app.current_meta = {"mode": "live", "fetched_at": time.time(), "price_src": "Yahoo Finance", "fund_src": "Yahoo",
                         "last_bar": data.index[-1]}
-    app.chat_history = [("user", "How strong is it?"), ("ai", "Mixed picture - Fundamental 70%, Technical 60%.")]
     app.update_all_tabs()
     app.bo_var.set("DEMO")
     app._render_business_orders("BEL.NS", dict(IN_BO, company="Bharat Electronics", source="bseindia.com",
@@ -448,7 +442,7 @@ def _fill(app, data, info):
 
 
 TAB_NAMES = ["Home", "Overview", "Charts", "Fundamental", "Technical", "Score", "News", "AI Summary",
-             "Chat", "Forecast", "Top 20", "Shareholding", "Business Orders"]
+             "Forecast", "Top 20", "Shareholding", "Business Orders"]
 THEMES = ["Neon Pro", "Light Pro", "Dark Pro", "Dark Blue", "Midnight", "High Contrast"]
 
 
@@ -559,3 +553,33 @@ def test_trending_tab_fully_removed():
                  "_refresh_trending", "_trending_fetch_thread", "_render_trending", "_render_trending_row",
                  "trending_status", "trending_scroll"):
         assert gone not in src, gone
+
+
+# ------------------------------------------------------------ F5 shortcut
+@gui
+def test_f5_in_the_ticker_box_analyses_but_not_in_other_boxes(bare_app):
+    app = bare_app
+    app.ticker_entry = ctk.CTkEntry(app)
+    other = ctk.CTkEntry(app)
+    calls = []
+    app.fetch_data = lambda: calls.append(1)
+    app.focus_get = lambda: app.ticker_entry._entry   # Tk focuses the INNER entry of a CTkEntry
+    assert app._on_f5() == "break" and calls == [1], "F5 typed in the ticker box used to do nothing"
+    app.focus_get = lambda: other._entry               # e.g. the Compare box: F5 must not analyse
+    app._on_f5()
+    assert calls == [1]
+
+
+@gui
+def test_analyze_closes_the_floating_suggestion_list(bare_app):
+    app = bare_app
+    app._fetching = False
+    app._ac_popup = ctk.CTkToplevel(app)
+    app._ac_matches, app._ac_sel, app._ac_btns = ["AAPL"], -1, []
+    app.ticker_var = ctk.StringVar(value="")       # empty ticker: fetch_data stops right after closing it
+    app.toast = lambda *a, **k: None
+    try:
+        app.fetch_data()
+    except Exception:
+        pass
+    assert app._ac_popup is None, "the always-on-top suggestion list stayed open after F5 / ANALYZE"

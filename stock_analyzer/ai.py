@@ -1,15 +1,14 @@
-"""Cloud AI (OpenAI / Gemini) calls, the chat answer and the local finance-headline sentiment engine."""
+"""Cloud AI (OpenAI / Gemini) calls, the AI Summary brief and the local finance-headline sentiment engine."""
 from __future__ import annotations
 import re
+import pandas as pd
 from stock_analyzer.analysis.indicators import TechnicalIndicators
-from stock_analyzer.analysis.scoring import FundamentalAnalysis, TechnicalScore
 from stock_analyzer.storage import SettingsManager
-from stock_analyzer.utils import format_debt_equity
 
 # ---------- AI ----------
 def llm_complete(settings, system, prompt, max_tokens=1024):
-    """One call to the configured cloud AI provider -> text. Used by both the
-    AI Summary and the Chat tab. Raises on a missing key / API error / empty
+    """One call to the configured cloud AI provider -> text. Used by the AI
+    Summary. Raises on a missing key / API error / empty
     reply so callers can fall back to the local engine.
     OpenAI: max_completion_tokens and the default temperature - newer models
     reject 'max_tokens' and non-default temperatures. Gemini: the current
@@ -52,78 +51,6 @@ def llm_complete(settings, system, prompt, max_tokens=1024):
     if not text:
         raise RuntimeError("the model returned no text - try another model name in Settings")
     return text
-
-def chat_answer(question, ticker, info, data, news, settings, scores=None):
-    """The Chat tab's answer for one question about the analysed stock.
-    scores: single_stock_scores() output - the Score tab's own numbers (sector
-    rules, coverage, 1y window); without it a plain score is computed. The
-    chosen cloud provider answers when ITS key is set, else the local rules."""
-    info, news, settings = info or {}, news or [], settings or {}
-    if scores:
-        f_pct, t_pct, f_details = scores["f_used"], scores["t"][2], scores["f"][3]
-        r_details, beta_val = scores["r"][3], scores["beta"]
-    else:
-        f_pct, f_details = FundamentalAnalysis.get_score(info)[2:4]
-        t_pct = TechnicalScore.get_score(data)[2]
-        r_details, beta_val = [], info.get("beta")
-    q = question.lower()
-    # whole WORDS: 'up' also sat inside 'support' and 'group'
-    words = set(re.findall(r"[a-z']+", q))
-    # the chosen provider needs ITS OWN key - 'openai' + only a Gemini key
-    # used to silently call Gemini (and the reverse sent None)
-    prov = settings.get("ai_provider")
-    if (prov == "openai" and settings.get("openai_key")) or (prov == "gemini" and settings.get("gemini_key")):
-        try:
-            # same context for both providers (Gemini used to get a one-line
-            # prompt without the news)
-            ctx = (f"Stock {ticker}. Fundamental score {f_pct:.0f}/100, "
-                   f"Technical score {t_pct:.0f}/100. Recent headlines: "
-                   + "; ".join(n.get("title", "") for n in news[:5]))
-            return llm_complete(
-                settings,
-                "You are a careful stock analyst. Answer in under 150 words, describe the "
-                "evidence neutrally and never give buy, sell or hold recommendations.",
-                ctx + "\n\nQuestion: " + question)
-        except Exception as e:
-            return f"LLM error: {e}"
-    if words & {"buy", "strong", "strength", "good", "invest", "score", "rating"}:
-        if f_pct >= 70 and t_pct >= 70:
-            mood = "Both scores are strong"
-        elif f_pct >= 50 or t_pct >= 50:
-            mood = "Mixed picture"
-        else:
-            mood = "Both scores are weak"
-        return (f"{mood} - Fundamental {f_pct:.0f}%, Technical {t_pct:.0f}%. See the Score "
-                "tab for the full breakdown. This is a model score, not a recommendation.")
-    if words & {"overvalued", "undervalued", "valuation", "valued", "cheap",
-                "expensive", "pe", "p/e"} or "p/e" in q:
-        # 'Is it overvalued?' is a Quick button - it used to fall through to
-        # the generic 'Key stats' line
-        val = [(m, v, sig) for m, v, sig, _ in f_details if m in ("P/E Ratio", "P/B Ratio", "PEG Ratio")]
-        if val:
-            return ("Valuation checks:\n"
-                    + "\n".join(f"* {m}: {v} - {sig}" for m, v, sig in val)
-                    + "\nJudged against this stock's sector rules (see the Score tab). "
-                      "A model reading, not a recommendation.")
-        return ("No valuation ratios (P/E, P/B, PEG) are available for "
-                f"{ticker} right now - the data source did not supply them.")
-    if "sell" in words:
-        rsi = TechnicalIndicators.RSI(data).iloc[-1]
-        if rsi > 70:
-            return f"RSI shows OVERBOUGHT at {rsi:.1f} - short-term sell signal. Not financial advice."
-        if rsi < 30:
-            return f"RSI shows OVERSOLD at {rsi:.1f} - selling here may be late. Not financial advice."
-        return f"RSI is neutral at {rsi:.1f} - no urgent sell signal. Not financial advice."
-    if words & {"why", "moving", "move", "moved", "up", "down", "news"}:
-        return "Recent news headlines:\n" + "\n".join(f"* {n.get('title', '')}" for n in news[:5])
-    if words & {"risk", "risks", "risky", "safe", "safety", "volatile", "volatility"}:
-        beta_txt = f"{float(beta_val):.2f}" if isinstance(beta_val, (int, float)) else "N/A"
-        lines = [f"Beta: {beta_txt} (1.0 = market risk, above 1 = more volatile)"]
-        lines += [f"{m}: {v} - {sig}" for m, v, sig, _ in r_details]
-        lines.append(f"Debt/Equity: {format_debt_equity(info.get('debtToEquity'))}")
-        return "\n".join("* " + ln for ln in lines) + "\nNot financial advice."
-    return (f"Key stats for {ticker}: Fundamental {f_pct:.0f}/100, Technical {t_pct:.0f}/100.\n"
-            "For a smarter answer, set up Gemini or OpenAI in Settings.")
 
 class AISummarizer:
     # Finance-headline lexicon (in the spirit of Loughran-McDonald): only words
@@ -251,3 +178,147 @@ class AISummarizer:
             out.append(f"     -- {s['pub']}")
         out.extend(["", "Automated headline analysis - not investment advice."])
         return "\n".join(out)
+
+def _tone(points):
+    """Detail points (0-10 scale; losses go negative) -> up / flat / down."""
+    return "up" if points >= 8 else "flat" if points >= 5 else "down"
+
+def _band_tone(v):
+    return "up" if v >= 60 else "flat" if v >= 40 else "down"
+
+def stock_brief(ticker, info, data, news, scores, price_change_pct=None):
+    """The AI Summary tab in plain words, built from the numbers the other tabs
+    already show: {"overall", "rating", "headline", "sections": [{"title",
+    "items": [{"text", "tone"}]}]}; tone is up / flat / down."""
+    from stock_analyzer.pipeline import rating_for   # pipeline -> scoring -> ai: import late
+    from stock_analyzer.utils import _clean_price_frame
+    info, news = info or {}, news or []
+    overall = float(scores["overall"])
+    rating = rating_for(overall)[0]
+    n, o = scores.get("n"), scores.get("o")
+    parts = [("Fundamentals", scores["f_used"]), ("Technical", scores["t"][2]), ("Momentum", scores["m"][2]),
+             ("Risk (safety)", scores["r"][2]), ("Beta", scores["b"][2])]
+    parts += [("News", n[0])] if n else []
+    parts += [("Ownership", o[0])] if o else []
+
+    def item(text, tone="flat"):
+        return {"text": text, "tone": tone}
+
+    sections = []
+    glance = [item(f"Overall score {overall:.0f} out of 100 - {rating}", _band_tone(overall))]
+    best = [f"{k} {v:.0f}" for k, v in sorted(parts, key=lambda p: -p[1]) if v >= 60][:3]
+    weak = [f"{k} {v:.0f}" for k, v in sorted(parts, key=lambda p: p[1]) if v < 40][:3]
+    if best:
+        glance.append(item("Strongest parts: " + ", ".join(best), "up"))
+    glance.append(item("Weakest parts: " + ", ".join(weak), "down") if weak
+                  else item("No weak spots - every part scores 40 or more", "up"))
+    cov = scores["f"][4]
+    if cov < 0.6:
+        glance.append(item(f"Only {cov:.0%} of the company figures were available, so Fundamentals counts for less"))
+    sections.append({"title": "Score at a glance", "items": glance})
+
+    closes = _clean_price_frame(data)["Close"].dropna() if data is not None and len(data) else pd.Series(dtype=float)
+    trend, ret3m = [], None
+    if price_change_pct is not None:
+        trend.append(item(f"Today: {price_change_pct:+.2f}%",
+                          "up" if price_change_pct > 0.5 else "down" if price_change_pct < -0.5 else "flat"))
+    last = float(closes.iloc[-1]) if len(closes) else None
+    for label, bars in (("1 month", 21), ("3 months", 63), ("1 year", 252)):
+        if len(closes) > bars:
+            r = last / float(closes.iloc[-1 - bars]) - 1
+            if bars == 63:
+                ret3m = r
+            trend.append(item(f"Last {label}: {r * 100:+.1f}%", "up" if r > 0.02 else "down" if r < -0.02 else "flat"))
+    if len(closes) >= 60:
+        yr = closes.iloc[-252:]
+        lo, hi = float(yr.min()), float(yr.max())
+        if hi > lo:
+            pos = (last - lo) / (hi - lo)
+            trend.append(item(f"52-week range {lo:,.2f} to {hi:,.2f}: the price is {pos:.0%} of the way up",
+                              "up" if pos >= 0.7 else "down" if pos <= 0.3 else "flat"))
+    if len(closes) >= 200:
+        gap = last / float(closes.iloc[-200:].mean()) - 1
+        trend.append(item(f"{'Above' if gap >= 0 else 'Below'} its 200-day average by {abs(gap) * 100:.1f}% "
+                          f"({'long-term uptrend' if gap >= 0 else 'long-term downtrend'})",
+                          "up" if gap >= 0 else "down"))
+    if len(closes) >= 15:
+        rsi = float(TechnicalIndicators.RSI(data).iloc[-1])
+        if rsi == rsi:
+            what = ("overbought - it has risen fast and may cool off" if rsi > 70 else
+                    "oversold - it has fallen fast and may bounce" if rsi < 30 else "neutral")
+            trend.append(item(f"RSI {rsi:.0f}: {what}"))
+    sections.append({"title": "Price trend", "items": trend or [item("No price history loaded")]})
+
+    val = [item(f"{m}: {v} - {lab}", _tone(s)) for m, v, lab, s in scores["f"][3]][:8]
+    sections.append({"title": "Valuation & business quality",
+                     "items": val or [item("The data source gave no company figures for this stock")]})
+
+    risks = []
+    beta = scores.get("beta")
+    if isinstance(beta, (int, float)):
+        risks.append(item(f"Beta {beta:.2f}: it tends to move about {beta:.1f}x as much as "
+                          f"{scores.get('bench_name') or 'the market'}"))
+    risks += [item(f"{m}: {v} - {lab}", _tone(s)) for m, v, lab, s in scores["r"][3]]
+    pled = info.get("promoterPledged")
+    if isinstance(pled, (int, float)) and pled > 0:
+        risks.append(item(f"{pled:.1f}% of the promoter group's shares are pledged (borrowed against)",
+                          "down" if pled > 10 else "flat"))
+    if weak:
+        risks.append(item("Low-scoring parts to watch: " + ", ".join(weak), "down"))
+    sections.append({"title": "Risks to know", "items": risks or [item("No risk figures available")]})
+
+    if o:
+        sections.append({"title": "Who owns it",
+                         "items": [item(f"{m}: {v}" + (f" ({lab})" if lab else ""), _tone(s) if s else "flat")
+                                   for m, v, lab, s in o[1]]})
+
+    mood, news_items = "unknown (no recent headlines)", []
+    if news:
+        scored = []
+        for x in news[:15]:
+            p, q = AISummarizer.headline_sentiment(x.get("title"))
+            scored.append((p - q, x.get("title", ""), x.get("publisher", "")))
+        net = sum(s for s, _, _ in scored)
+        mood, tone = (("positive", "up") if net >= 2 else ("negative", "down") if net <= -2
+                      else ("mixed / neutral", "flat"))
+        news_items.append(item(f"Mood: {mood} (net {net:+d} from {len(scored)} headlines)", tone))
+        top = sorted([s for s in scored if s[0]], key=lambda s: -abs(s[0]))[:4] or scored[:3]
+        news_items += [item(t + (f"  - {pub}" if pub else ""), "up" if s > 0 else "down" if s < 0 else "flat")
+                       for s, t, pub in top]
+    sections.append({"title": "What the news says", "items": news_items or [item("No recent headlines found")]})
+
+    trend_txt = (f"the price is {'up' if ret3m >= 0 else 'down'} {abs(ret3m) * 100:.1f}% over 3 months"
+                 if ret3m is not None else "the 3-month trend is unknown")
+    headline = (f"{ticker} scores {overall:.0f}/100 ({rating}): {trend_txt}, and the news mood is {mood}. "
+                "A model reading, not investment advice.")
+    return {"ticker": ticker, "overall": round(overall, 1), "rating": rating, "headline": headline,
+            "sections": sections}
+
+def brief_text(brief):
+    """The brief as plain text (the facts handed to the cloud AI)."""
+    out = [brief["headline"]]
+    for s in brief["sections"]:
+        out.append(s["title"].upper() + ":")
+        out += ["- " + i["text"] for i in s["items"]]
+    return "\n".join(out)
+
+def ai_summary(ticker, info, data, news, scores, price_change_pct, settings):
+    """The AI Summary tab: the brief, plus a short write-up from the chosen cloud
+    AI when it has its key. {"brief", "ai_text", "ai_error", "engine"}."""
+    settings = settings or {}
+    brief = stock_brief(ticker, info, data, news, scores, price_change_pct)
+    prov = settings.get("ai_provider", "local")
+    out = {"brief": brief, "ai_text": None, "ai_error": None, "engine": "local"}
+    if prov in ("openai", "gemini") and settings.get(f"{prov}_key"):
+        out["engine"] = prov
+        try:
+            out["ai_text"] = llm_complete(
+                settings,
+                "You are a careful stock analyst writing for a beginner investor. Use simple everyday "
+                "words, describe the evidence neutrally and never give buy, sell or hold advice.",
+                "Facts about the stock:\n" + brief_text(brief)
+                + "\n\nWrite a summary in under 180 words: what the score says, the main strengths, "
+                  "the main risks and what the news is about.", max_tokens=700)
+        except Exception as e:
+            out["ai_error"] = f"{'OpenAI' if prov == 'openai' else 'Gemini'} error: {e}"
+    return out

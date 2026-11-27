@@ -10,12 +10,12 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window: per-session only */ } },
 };
 const TICKER_RE = /^[A-Z0-9.\-^&]{1,20}$/;
-const TABS = ["Home", "Overview", "Charts", "Fundamental", "Technical", "Score", "News", "AI Summary", "Chat",
+const TABS = ["Home", "Overview", "Charts", "Fundamental", "Technical", "Score", "News", "AI Summary",
   "Forecast", "Top 20", "Shareholding", "Business Orders"];
 const GLOBAL_TABS = new Set(["Home", "Top 20"]);          // everything else needs an analysed stock
 const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
-const state = { ticker: null, period: "1y", stock: null, tab: "Home", loaded: {}, charts: [], chat: {}, home: null };
+const state = { ticker: null, period: "1y", stock: null, tab: "Home", loaded: {}, charts: [], home: null };
 
 // ------------------------------------------------------------ helpers
 async function api(path, opts) {
@@ -258,39 +258,30 @@ async function renderCompare() {
   $("#cmpLegend").innerHTML = series.map((sr, i) => `<span><i style="background:${colors[i % colors.length]}"></i>${esc(sr.ticker)}</span>`).join("");
 }
 
-// ------------------------------------------------------------ AI summary & chat
+// ------------------------------------------------------------ AI summary
 function aiSettings() { return store.get("ai", { provider: "local", key: "", model: "" }); }
+const TONE_MARK = { up: "▲", down: "▼", flat: "•" };
 async function renderAiSummary() {
   const p = panel("AI Summary"); const t = state.ticker; const ai = aiSettings();
-  p.innerHTML = head(`AI News Summary - ${t}`, ai.provider === "local" ? "built-in local engine" : `${ai.provider} (your key)`) + spin("Reading the headlines...");
+  const title = `AI Summary - ${t}`;
+  const sub = "score, price trend, valuation, risks and news in plain words - "
+    + (ai.provider === "local" ? "built-in engine" : `${ai.provider} (your key)`);
+  p.innerHTML = head(title, sub) + spin("Writing the summary...");
   try {
     const r = await post("/api/ai-summary", { ticker: t, period: state.period, provider: ai.provider, key: ai.key, model: ai.model });
     if (state.ticker !== t) return;
-    p.innerHTML = head(`AI News Summary - ${t}`) + `<div class="card pre">${esc(r.text)}</div><button class="btn small" type="button" id="aiAgain">Regenerate</button>`;
+    const b = r.brief;
+    const cls = b.overall >= 60 ? "up" : b.overall >= 40 ? "warn" : "down";
+    p.innerHTML = head(title, sub)
+      + `<div class="card brief-top"><div class="brief-score ${cls}"><b>${Math.round(b.overall)}</b><span>${esc(b.rating)}</span></div><p>${esc(b.headline)}</p></div>`
+      + (r.ai_text ? `<div class="card"><h3>AI write-up (${esc(r.engine)})</h3><p class="brief-text">${esc(r.ai_text)}</p></div>` : "")
+      + (r.ai_error ? `<p class="down">${esc(r.ai_error)} - showing the built-in summary only.</p>` : "")
+      + `<div class="brief-grid">${b.sections.map((s) => `<div class="card"><h3>${esc(s.title)}</h3><ul class="brief">${
+        s.items.map((i) => `<li><span class="${i.tone === "flat" ? "muted" : i.tone}" aria-hidden="true">${TONE_MARK[i.tone]}</span>${esc(i.text)}</li>`).join("")}</ul></div>`).join("")}</div>`
+      + `<button class="btn small" type="button" id="aiAgain">Regenerate</button>`
+      + (r.engine === "local" ? `<p class="muted tip">Tip: add your own OpenAI or Gemini key in Settings for an extra written summary on top.</p>` : "");
     $("#aiAgain").onclick = renderAiSummary;
-  } catch (e) { p.innerHTML = head(`AI News Summary - ${t}`) + `<p class="down">${esc(e.message)}</p>`; }
-}
-function renderChat() {
-  const t = state.ticker; const log = (state.chat[t] = state.chat[t] || []);
-  panel("Chat").innerHTML = head(`Chat about ${t}`, "answers use this stock's scores, prices and news")
-    + `<div class="card"><div class="chat-log" id="chatLog" aria-live="polite">${log.map((m) => `<div class="msg ${m.role}">${esc(m.text)}</div>`).join("") || `<p class="muted">Ask anything about ${esc(t)}.</p>`}</div>
-      <div class="quick">${["How strong is it?", "Why is it moving?", "What are the risks?", "Is it overvalued?"].map((q) => `<button class="btn small ghost" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
-      <form class="chat-form" id="chatForm"><input type="text" id="chatIn" maxlength="500" placeholder="Ask about ${esc(t)}..." aria-label="Your question">
-        <button class="btn primary" type="submit">Send</button><button class="btn ghost" type="button" id="chatClear">Clear</button></form></div>`;
-  const send = async (q) => {
-    q = q.trim(); if (!q) return;
-    log.push({ role: "user", text: q }); log.push({ role: "ai", text: "Thinking..." }); renderChat();
-    const ai = aiSettings();
-    try {
-      const r = await post("/api/chat", { ticker: t, period: state.period, question: q, provider: ai.provider, key: ai.key, model: ai.model });
-      log[log.length - 1].text = r.answer;
-    } catch (e) { log[log.length - 1].text = `Error: ${e.message}`; }
-    if (state.ticker === t) renderChat();   // even from another tab, or "Thinking..." stays on screen
-  };
-  $("#chatForm").onsubmit = (e) => { e.preventDefault(); send($("#chatIn").value); };
-  panel("Chat").querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => send(b.dataset.q)));
-  $("#chatClear").onclick = () => { state.chat[t] = []; renderChat(); };
-  const el = $("#chatLog"); el.scrollTop = el.scrollHeight;
+  } catch (e) { p.innerHTML = head(title) + `<p class="down">${esc(e.message)}</p>`; }
 }
 
 // ------------------------------------------------------------ forecast
@@ -507,7 +498,7 @@ async function renderOrders() {
 
 const LOADERS = {
   Home: renderHome, Overview: renderOverview, Charts: renderCharts, Fundamental: renderFundamental, Technical: renderTechnical,
-  Score: renderScore, News: renderNews, "AI Summary": renderAiSummary, Chat: renderChat, Forecast: renderForecast,
+  Score: renderScore, News: renderNews, "AI Summary": renderAiSummary, Forecast: renderForecast,
   "Top 20": renderTop20, Shareholding: renderShareholding, "Business Orders": renderOrders,
 };
 

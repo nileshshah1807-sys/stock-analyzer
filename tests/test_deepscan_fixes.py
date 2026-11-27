@@ -231,48 +231,55 @@ def test_autocomplete_keeps_one_click_handler(bare_app, monkeypatch):
     assert handlers() == 1
 
 
-# ------------------------------------------------------------ GUI: chat
-def _chat(app, info):
-    app.chat_display = ctk.CTkScrollableFrame(app)
-    app.chat_input_var = ctk.StringVar()
-    app.chat_history = []
-    app.settings = {"ai_provider": "local"}
-    app.current_data = make_frame(np.linspace(100, 130, 260))
-    app.current_info, app.current_ticker, app.current_news = info, "DEMO", [{"title": "Demo wins order"}]
+# ------------------------------------------------------------ AI Summary brief
+def _brief(info, news=({"title": "Demo wins order"},)):
+    from stock_analyzer import ai, pipeline
+    data = make_frame(np.linspace(100, 130, 260))
+    sc = pipeline.single_stock_scores("DEMO", info, data, news=list(news))
+    return sc, ai.stock_brief("DEMO", info, data, list(news), sc, 1.5)
 
 
-def _ask(app, q):
-    n = len(app.chat_history)
-    run_mainloop_until(app, lambda: app._chat_send(q), lambda: len(app.chat_history) >= n + 2)
-    return app.chat_history[-1][1]
+def _texts(brief, title):
+    return [i["text"] for s in brief["sections"] if s["title"] == title for i in s["items"]]
 
 
-@gui
-def test_chat_answers_the_valuation_quick_question(bare_app, tmp_path, monkeypatch):
-    from stock_analyzer import pipeline
-    monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path))
-    _chat(bare_app, {"trailingPE": 30.0, "priceToBook": 2.0, "pegRatio": 0.8, "sector": "Technology"})
-    ans = _ask(bare_app, "Is it overvalued?")
-    assert ans.startswith("Valuation checks") and "P/E Ratio: 30.00 - Fair" in ans, ans
-    assert "PEG Ratio: 0.80" in ans and "not a recommendation" in ans
-    ans = _ask(bare_app, "What are the risks?")
-    assert "Beta:" in ans and "Volatility 1y" in ans and "Max Drawdown 1y" in ans
-    ans = _ask(bare_app, "Any support levels for this group?")
-    assert ans.startswith("Key stats"), "'up' inside 'support'/'group' used to trigger the news answer"
-    bare_app.current_info = {}
-    assert "No valuation ratios" in _ask(bare_app, "is it cheap")
+def test_brief_covers_valuation_risks_trend_and_news():
+    sc, b = _brief({"trailingPE": 30.0, "priceToBook": 2.0, "pegRatio": 0.8, "sector": "Technology"})
+    val = _texts(b, "Valuation & business quality")
+    assert any(t.startswith("P/E Ratio: 30.00") for t in val) and any(t.startswith("PEG Ratio: 0.80") for t in val), val
+    risks = " ".join(_texts(b, "Risks to know"))
+    assert "Beta" in risks and "Volatility 1y" in risks and "Max Drawdown 1y" in risks
+    trend = " ".join(_texts(b, "Price trend"))
+    assert "Today: +1.50%" in trend and "Last 3 months: +" in trend and "200-day average" in trend
+    assert "Demo wins order" in " ".join(_texts(b, "What the news says"))
+    assert "not investment advice" in b["headline"] and "BUY" not in str(b) and "SELL" not in str(b)
+    for s in b["sections"]:
+        assert s["items"] and all(i["tone"] in ("up", "down", "flat") for i in s["items"])
 
 
-@gui
-def test_chat_quotes_the_score_tab_numbers(bare_app, tmp_path, monkeypatch):
-    from stock_analyzer import pipeline
-    monkeypatch.setattr(pipeline, "CACHE_DIR", str(tmp_path))
+def test_brief_quotes_the_score_tab_numbers_and_survives_missing_data():
     # a bank: sector rules + coverage change the fundamental score a lot
-    _chat(bare_app, {"trailingPE": 11, "priceToBook": 1.4, "returnOnEquity": 0.16, "debtToEquity": 900,
-                     "industry": "Banks - Diversified"})
-    sc = bare_app._single_stock_scores()
-    ans = _ask(bare_app, "what is the score")
-    assert f"Fundamental {sc['f_used']:.0f}%" in ans and f"Technical {sc['t'][2]:.0f}%" in ans, ans
+    sc, b = _brief({"trailingPE": 11, "priceToBook": 1.4, "returnOnEquity": 0.16, "debtToEquity": 900,
+                    "industry": "Banks - Diversified"})
+    assert b["overall"] == round(sc["overall"], 1) and f"{sc['overall']:.0f}/100" in b["headline"]
+    sc, b = _brief({}, news=())
+    assert _texts(b, "Valuation & business quality") == ["The data source gave no company figures for this stock"]
+    assert _texts(b, "What the news says") == ["No recent headlines found"]
+
+
+def test_ai_summary_uses_the_cloud_ai_only_with_its_key(monkeypatch):
+    from stock_analyzer import ai, pipeline
+    data = make_frame(np.linspace(100, 130, 260))
+    sc = pipeline.single_stock_scores("DEMO", {}, data)
+    seen = {}
+    monkeypatch.setattr(ai, "llm_complete", lambda s, system, prompt, max_tokens=1024: seen.update(prompt=prompt) or "Plain words.")
+    r = ai.ai_summary("DEMO", {}, data, [], sc, 0.0, {"ai_provider": "gemini", "gemini_key": "k"})
+    assert r["ai_text"] == "Plain words." and r["engine"] == "gemini" and "SCORE AT A GLANCE" in seen["prompt"]
+    r = ai.ai_summary("DEMO", {}, data, [], sc, 0.0, {"ai_provider": "gemini", "gemini_key": ""})
+    assert r["ai_text"] is None and r["engine"] == "local"
+    monkeypatch.setattr(ai, "llm_complete", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("quota")))
+    r = ai.ai_summary("DEMO", {}, data, [], sc, 0.0, {"ai_provider": "openai", "openai_key": "k"})
+    assert r["ai_error"] == "OpenAI error: quota" and r["brief"]["sections"], "the built-in brief still shows"
 
 
 # ------------------------------------------------------------ GUI: Top 20 tab

@@ -1,5 +1,5 @@
 """Loading and scoring one stock without any window - shared by the desktop
-app (Overview / Score tabs, PDFs, chat) and the web API."""
+app (Overview / Score / AI Summary tabs, PDFs) and the web API."""
 from __future__ import annotations
 from datetime import datetime
 import json

@@ -1,133 +1,95 @@
-"""AI Summary and Chat tabs."""
+"""AI Summary tab."""
 from __future__ import annotations
 import customtkinter as ctk
-from tkinter import messagebox
 import threading
-import tkinter as tk
-from stock_analyzer.ai import AISummarizer, chat_answer
+from stock_analyzer.ai import ai_summary
 from stock_analyzer.theme import Theme
 from stock_analyzer.ui.widgets import page_heading
 from stock_analyzer.utils import _clean_price_frame, live_price_numbers
 
 class AssistantMixin:
-    """AI Summary and Chat tabs."""
-    # ---- AI Summary ----
+    """AI Summary tab: a plain-English brief of the analysed stock."""
     def update_ai_summary(self):
         tab = self._clear_tab("AI Summary")
         provider = self.settings.get("ai_provider", "local")
-        hdr = page_heading(tab, "AI", "AI News Summary",
-                           f"Why is {self.current_ticker} moving? - Engine: {provider.upper()}", accent=Theme.PURPLE)
+        if provider not in ("openai", "gemini") or not self.settings.get(f"{provider}_key"):
+            provider = "built-in"   # a cloud AI without its key never runs
+        hdr = page_heading(tab, "AI", f"AI Summary - {self.current_ticker}",
+                           f"Score, price trend, valuation, risks and news in plain words - Engine: {provider.upper()}",
+                           accent=Theme.PURPLE)
         ctk.CTkButton(hdr, text="Provider", width=100, height=30, fg_color=Theme.ACCENT, text_color=Theme.ON_ACCENT, command=self.open_settings_dialog).pack(side="right", padx=5)
         ctk.CTkButton(hdr, text="Regenerate", width=110, height=30, fg_color=Theme.BLUE, text_color=Theme.ON_ACCENT, command=self._regenerate_ai_summary).pack(side="right", padx=5)
         scroll = ctk.CTkScrollableFrame(tab)
         scroll.pack(fill="both", expand=True, padx=10, pady=5)
-        if not self.current_news:
-            ctk.CTkLabel(scroll, text="No news loaded yet. Analyze a ticker first.", text_color=Theme.TEXT_MUTED).pack(pady=60)
+        data = self.current_data
+        if data is None or len(data) == 0:
+            ctk.CTkLabel(scroll, text="Analyze a ticker first.", text_color=Theme.TEXT_MUTED).pack(pady=60)
             return
-        loading = ctk.CTkLabel(scroll, text="Analyzing news with AI...", text_color=Theme.ACCENT, font=ctk.CTkFont(size=14))
+        loading = ctk.CTkLabel(scroll, text="Writing the summary...", text_color=Theme.ACCENT, font=ctk.CTkFont(size=14))
         loading.pack(pady=40)
         def worker():
-            data = self.current_data
-            if data is None or len(data) == 0:
-                self.after(0, lambda: loading.configure(text="No price data loaded for this ticker."))
-                return
-            closes = _clean_price_frame(data)["Close"]
-            if closes.empty:   # all-NaN frame: iloc[-1] would kill the thread mid-'Analyzing...'
+            if _clean_price_frame(data)["Close"].dropna().empty:
                 self.after(0, lambda: loading.configure(text="No valid prices loaded for this ticker."))
                 return
-            chg_pct = live_price_numbers(data, self.current_info).get("pct") or 0
-            summary = AISummarizer.summarize(self.current_ticker, self.current_news, chg_pct, self.settings)
-            self.current_ai_summary = summary
-            self.after(0, lambda: self._render_ai_summary(scroll, loading, summary))
+            try:
+                scores = self._single_stock_scores()
+                chg_pct = live_price_numbers(data, self.current_info).get("pct")
+                res = ai_summary(self.current_ticker, self.current_info, data, self.current_news,
+                                 scores, chg_pct, self.settings)
+            except Exception as e:
+                msg = f"Could not build the summary: {e}"   # 'e' is gone once the except block ends
+                self.after(0, lambda: loading.configure(text=msg))
+                return
+            self.current_ai_summary = res
+            self.after(0, lambda: self._render_ai_summary(scroll, loading, res))
         threading.Thread(target=worker, daemon=True).start()
-    def _render_ai_summary(self, scroll, loading_label, summary):
-        # tab rebuilt meanwhile (new ticker / theme switch): drop the stale
-        # render - destroy() on a dead label doesn't raise, so the old guard
-        # never fired and the textbox creation hit a TclError instead
+    def _render_ai_summary(self, scroll, loading_label, res):
+        # tab rebuilt meanwhile (new ticker / theme switch): drop the stale render
         try:
             if not scroll.winfo_exists():
                 return
             loading_label.destroy()
         except Exception:
             return
-        tb = ctk.CTkTextbox(scroll, wrap="word", font=ctk.CTkFont(family="Consolas", size=13), height=500)
-        tb.pack(fill="both", expand=True, padx=5, pady=5)
-        tb.insert("1.0", summary)
-        tb.configure(state="disabled")
-        ctk.CTkLabel(scroll, text="Tip: For higher-quality summaries, set up OpenAI or Gemini in Settings", text_color=Theme.TEXT_MUTED, font=ctk.CTkFont(size=11), wraplength=900).pack(pady=8, padx=10, anchor="w")
+        brief = res["brief"]
+        tone_color = {"up": Theme.GREEN, "down": Theme.RED, "flat": Theme.TEXT_MUTED}
+        tone_mark = {"up": "▲", "down": "▼", "flat": "•"}
+        rating_col = self._rating_for(brief["overall"], ui=True)[1]
+        top = ctk.CTkFrame(scroll, fg_color=Theme.CARD, corner_radius=10, border_width=1, border_color=rating_col)
+        top.pack(fill="x", padx=5, pady=(5, 8))
+        ctk.CTkLabel(top, text=f"{brief['overall']:.0f}", font=ctk.CTkFont(size=34, weight="bold"),
+                     text_color=rating_col, width=90).pack(side="left", padx=(14, 4), pady=12)
+        ctk.CTkLabel(top, text=brief["rating"], font=ctk.CTkFont(size=13, weight="bold"),
+                     text_color=rating_col, width=90).pack(side="left", padx=4)
+        ctk.CTkLabel(top, text=brief["headline"], font=ctk.CTkFont(size=13), text_color=Theme.TEXT,
+                     wraplength=760, justify="left", anchor="w").pack(side="left", fill="x", expand=True, padx=12, pady=12)
+        if res.get("ai_text"):
+            card = ctk.CTkFrame(scroll, fg_color=Theme.CARD, corner_radius=10)
+            card.pack(fill="x", padx=5, pady=4)
+            ctk.CTkLabel(card, text=f"AI write-up ({res['engine'].upper()})", font=ctk.CTkFont(size=13, weight="bold"),
+                         text_color=Theme.PURPLE).pack(anchor="w", padx=14, pady=(10, 2))
+            ctk.CTkLabel(card, text=res["ai_text"], font=ctk.CTkFont(size=13), text_color=Theme.TEXT,
+                         wraplength=1000, justify="left", anchor="w").pack(anchor="w", padx=14, pady=(0, 12))
+        if res.get("ai_error"):
+            ctk.CTkLabel(scroll, text=res["ai_error"] + " - showing the built-in summary only.",
+                         text_color=Theme.RED, font=ctk.CTkFont(size=11), wraplength=1000,
+                         justify="left").pack(anchor="w", padx=10, pady=4)
+        for sec in brief["sections"]:
+            card = ctk.CTkFrame(scroll, fg_color=Theme.CARD, corner_radius=10)
+            card.pack(fill="x", padx=5, pady=4)
+            ctk.CTkLabel(card, text=sec["title"], font=ctk.CTkFont(size=14, weight="bold"),
+                         text_color=Theme.BLUE).pack(anchor="w", padx=14, pady=(10, 4))
+            for it in sec["items"]:
+                row = ctk.CTkFrame(card, fg_color="transparent")
+                row.pack(fill="x", padx=14, pady=1)
+                ctk.CTkLabel(row, text=tone_mark[it["tone"]], width=18, font=ctk.CTkFont(size=12, weight="bold"),
+                             text_color=tone_color[it["tone"]]).pack(side="left", anchor="n")
+                ctk.CTkLabel(row, text=it["text"], font=ctk.CTkFont(size=12), text_color=Theme.TEXT,
+                             wraplength=980, justify="left", anchor="w").pack(side="left", fill="x", padx=(4, 0))
+            ctk.CTkFrame(card, fg_color="transparent", height=8).pack()
+        if res["engine"] == "local":
+            ctk.CTkLabel(scroll, text="Tip: add an OpenAI or Gemini key (Provider button) for an extra written summary on top.",
+                         text_color=Theme.TEXT_MUTED, font=ctk.CTkFont(size=11), wraplength=900).pack(pady=8, padx=10, anchor="w")
     def _regenerate_ai_summary(self):
         self.toast("Regenerating AI summary...")
         self.update_ai_summary()
-    # ---- Chat ----
-    def update_chat_tab(self):
-        tab = self._clear_tab("Chat")
-        provider = self.settings.get("ai_provider", "local")
-        page_heading(tab, "CHAT", "AI Chat", f"Ask anything about {self.current_ticker} - Engine: {provider.upper()}", accent=Theme.PURPLE)
-        self.chat_display = ctk.CTkScrollableFrame(tab)
-        self.chat_display.pack(fill="both", expand=True, padx=10, pady=(0, 8))
-        suggestions = ctk.CTkFrame(tab, fg_color="transparent")
-        suggestions.pack(fill="x", padx=10, pady=(0, 4))
-        ctk.CTkLabel(suggestions, text="Quick:", text_color=Theme.TEXT_MUTED, font=ctk.CTkFont(size=11)).pack(side="left", padx=(0, 6))
-        for q in ["How strong is it?", "Why is it moving?", "What are the risks?", "Is it overvalued?"]:
-            ctk.CTkButton(suggestions, text=q, height=26, fg_color=Theme.CARD_ALT, text_color=Theme.TEXT, hover_color=Theme.ACCENT, font=ctk.CTkFont(size=10), command=lambda qq=q: self._chat_send(qq)).pack(side="left", padx=3)
-        input_row = ctk.CTkFrame(tab)
-        input_row.pack(fill="x", padx=10, pady=10)
-        self.chat_input_var = tk.StringVar()
-        chat_entry = ctk.CTkEntry(input_row, textvariable=self.chat_input_var, font=ctk.CTkFont(size=13), placeholder_text=f"Ask about {self.current_ticker}...", height=40)
-        chat_entry.pack(side="left", fill="x", expand=True, padx=(8, 6), pady=8)
-        chat_entry.bind("<Return>", lambda e: self._chat_send())
-        ctk.CTkButton(input_row, text="Send", width=80, height=40, fg_color=Theme.ACCENT, text_color=Theme.ON_ACCENT, command=self._chat_send).pack(side="right", padx=(0, 8), pady=8)
-        ctk.CTkButton(input_row, text="Clear", width=60, height=40, fg_color=Theme.ACCENT, text_color=Theme.ON_ACCENT, command=self._chat_clear).pack(side="right", padx=(0, 4), pady=8)
-        for role, text in self.chat_history:
-            self._chat_render_message(role, text)
-        if not self.chat_history:
-            ctk.CTkLabel(self.chat_display, text=f"Hi! I am your AI analyst for {self.current_ticker}.\n\nAsk me anything!", text_color=Theme.TEXT_MUTED, font=ctk.CTkFont(size=13), justify="center").pack(pady=40)
-    def _chat_render_message(self, role, text):
-        is_user = (role == "user")
-        bubble_frame = ctk.CTkFrame(self.chat_display, fg_color="transparent")
-        bubble_frame.pack(fill="x", padx=4, pady=4)
-        bubble = ctk.CTkFrame(bubble_frame, fg_color=Theme.ACCENT if is_user else Theme.CARD, corner_radius=12, border_width=1, border_color=Theme.BORDER)
-        if is_user:
-            bubble.pack(side="right", padx=(80, 0))
-        else:
-            bubble.pack(side="left", padx=(0, 80))
-        ctk.CTkLabel(bubble, text=("You" if is_user else "AI"), font=ctk.CTkFont(size=10, weight="bold"), text_color=Theme.ON_ACCENT if is_user else Theme.PURPLE).pack(anchor="w", padx=12, pady=(8, 0))
-        ctk.CTkLabel(bubble, text=text, justify="left", anchor="w", wraplength=750, font=ctk.CTkFont(size=12), text_color=Theme.ON_ACCENT if is_user else Theme.TEXT).pack(padx=12, pady=(2, 10), anchor="w")
-    def _chat_send(self, override_text=None):
-        question = (override_text or self.chat_input_var.get()).strip()
-        if not question:
-            return
-        if self.current_data is None:
-            messagebox.showwarning("Warning", "Load a stock first (F5)!")
-            return
-        self.chat_input_var.set("")
-        self.chat_history.append(("user", question))
-        self._chat_render_message("user", question)
-        typing = ctk.CTkLabel(self.chat_display, text="Thinking...", text_color=Theme.ACCENT, font=ctk.CTkFont(size=12, slant="italic"))
-        typing.pack(anchor="w", padx=10, pady=4)
-        def worker():
-            try:
-                try:
-                    sc = self._single_stock_scores()
-                except Exception:
-                    sc = None
-                answer = chat_answer(question, self.current_ticker, self.current_info, self.current_data,
-                                     self.current_news, self.settings, sc)
-            except Exception as e:
-                answer = f"Error: {e}"
-            self.after(0, lambda: self._chat_receive(answer, typing))
-        threading.Thread(target=worker, daemon=True).start()
-    def _chat_receive(self, answer, typing_label):
-        try:
-            typing_label.destroy()
-        except Exception:
-            pass
-        self.chat_history.append(("ai", answer))
-        self._chat_render_message("ai", answer)
-        try:
-            self.chat_display._parent_canvas.yview_moveto(1.0)
-        except Exception:
-            pass
-    def _chat_clear(self):
-        self.chat_history = []
-        self.update_chat_tab()

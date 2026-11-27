@@ -19,6 +19,14 @@ from stock_analyzer.theme import Theme
 from stock_analyzer.ui.widgets import page_heading
 from stock_analyzer.utils import _clean_price_frame
 
+
+# One width list for the heading row and every result row, so they line up.
+# Sized to fit a 1366-px-wide window at 125% scaling (the Rating used to fall off the edge).
+TOP20_COLS = [("Rank", 36), ("Ticker", 104), ("Company Name", 136), ("Market", 46), ("Price", 80),
+              ("Fund.", 46), ("Tech.", 46), ("Mom.", 46), ("Risk", 46), ("Beta", 46), ("News", 46),
+              ("Own.", 46), ("Overall", 60), ("Data", 44), ("Rating", 74)]
+_W = dict(TOP20_COLS)
+
 class Top20Mixin:
     """Daily Top 20 tab: controls, results table, drill-down, export."""
     # ---- Daily Top 20 Scores ----
@@ -52,7 +60,7 @@ class Top20Mixin:
             w.destroy()
         # Header
         hdr = page_heading(tab, "TOP 20", "Daily Top 20 Stock Scores",
-                           "Overall = 30% Fund. (coverage-adj) + 20% Tech. + 10% News + 10% Momentum + 10% Risk + 10% Beta + 10% Ownership  -  STRONG / POSITIVE rows only",
+                           "Best-scoring stocks today - STRONG / POSITIVE rows only (full formula below)",
                            accent=Theme.YELLOW)
         us_n, nse_n, bse_n = self._top20_universe_counts()
         self.top20_universe_var = ctk.StringVar(
@@ -91,7 +99,7 @@ class Top20Mixin:
                                 f"avg daily value are excluded.   Only STRONG / POSITIVE rows (Overall >= {RATING_POSITIVE}) are listed.   "
                                 "Fund. column shows the coverage-adjusted value actually scored."),
                      font=ctk.CTkFont(size=10), text_color=Theme.TEXT_MUTED,
-                     wraplength=1100, justify="left", anchor="w").pack(fill="x", padx=12, pady=(0, 4))
+                     wraplength=1000, justify="left", anchor="w").pack(fill="x", padx=12, pady=(0, 4))
         # Action buttons
         button_frame = ctk.CTkFrame(tab, fg_color="transparent")
         button_frame.pack(fill="x", padx=10, pady=(0, 5))
@@ -121,11 +129,8 @@ class Top20Mixin:
         self.bt_panel = None
         header_row = ctk.CTkFrame(results_container, fg_color=Theme.CARD_ALT, corner_radius=5)
         header_row.pack(fill="x", pady=(0, 2))
-        for text, width in [("Rank", 50), ("Ticker", 100), ("Company Name", 200), ("Market", 70),
-                            ("Price", 80), ("Fund.", 70), ("Tech.", 55), ("Mom.", 55), ("Risk", 55),
-                            ("Beta Sc.", 55), ("News", 55), ("Own.", 55), ("Overall", 70), ("Data", 55),
-                            ("Rating", 100)]:
-            ctk.CTkLabel(header_row, text=text, font=ctk.CTkFont(size=11, weight="bold"), text_color=Theme.BLUE, width=width).pack(side="left", padx=5, pady=8)
+        for text, width in TOP20_COLS:
+            ctk.CTkLabel(header_row, text=text, font=ctk.CTkFont(size=11, weight="bold"), text_color=Theme.BLUE, width=width).pack(side="left", padx=3, pady=8)
         self.score_results_frame = ctk.CTkScrollableFrame(results_container, fg_color="transparent")
         self.score_results_frame.pack(fill="both", expand=True)
         # keep the last scan's rows: this tab is rebuilt on every theme change,
@@ -235,23 +240,25 @@ class Top20Mixin:
             else:
                 rank_text = f"{rank}th"
             rank_color = Theme.YELLOW if rank == 1 else Theme.TEXT_SOFT if rank == 2 else ("#e0a066" if Theme.MODE == "Dark" else "#8a4b14") if rank == 3 else Theme.TEXT_MUTED
-            ctk.CTkLabel(row, text=rank_text, font=ctk.CTkFont(size=11, weight="bold"), text_color=rank_color, width=50).pack(side="left", padx=5, pady=6)
-            ctk.CTkButton(row, text=stock['ticker'], width=100, height=28, font=ctk.CTkFont(size=12, weight="bold"),
-                          fg_color=Theme.BLUE, text_color=Theme.ON_ACCENT, command=lambda s=stock: self._analyze_ticker_from_score(s)).pack(side="left", padx=5, pady=4)
-            ctk.CTkLabel(row, text=stock['company'], font=ctk.CTkFont(size=10), text_color=Theme.TEXT_SOFT, width=200).pack(side="left", padx=5, pady=6)
+            ctk.CTkLabel(row, text=rank_text, font=ctk.CTkFont(size=11, weight="bold"), text_color=rank_color, width=_W["Rank"]).pack(side="left", padx=3, pady=6)
+            ctk.CTkButton(row, text=stock['ticker'], width=_W["Ticker"], height=28, font=ctk.CTkFont(size=11, weight="bold"),
+                          fg_color=Theme.BLUE, text_color=Theme.ON_ACCENT, command=lambda s=stock: self._analyze_ticker_from_score(s)).pack(side="left", padx=3, pady=4)
+            # long names wrap onto a second line instead of widening the row out of line with the headings
+            ctk.CTkLabel(row, text=stock['company'], font=ctk.CTkFont(size=10), text_color=Theme.TEXT_SOFT, width=_W["Company Name"],
+                         wraplength=_W["Company Name"] - 8, justify="center").pack(side="left", padx=3, pady=6)
             market_color = Theme.GREEN if stock['market'] == "US" else Theme.YELLOW
-            ctk.CTkLabel(row, text=stock['market'], font=ctk.CTkFont(size=10, weight="bold"), text_color=market_color, width=70).pack(side="left", padx=5, pady=6)
-            ctk.CTkLabel(row, text=stock['price'], font=ctk.CTkFont(size=11), text_color=Theme.TEXT, width=80).pack(side="left", padx=5, pady=6)
-            ctk.CTkLabel(row, text=f"{fund_show:.0f}%", font=ctk.CTkFont(size=11, weight="bold"), text_color=f_color, width=70).pack(side="left", padx=5, pady=6)
-            ctk.CTkLabel(row, text=f"{stock['technical']:.0f}%", font=ctk.CTkFont(size=11, weight="bold"), text_color=t_color, width=55).pack(side="left", padx=5, pady=6)
+            ctk.CTkLabel(row, text=stock['market'], font=ctk.CTkFont(size=10, weight="bold"), text_color=market_color, width=_W["Market"]).pack(side="left", padx=3, pady=6)
+            ctk.CTkLabel(row, text=stock['price'], font=ctk.CTkFont(size=11), text_color=Theme.TEXT, width=_W["Price"]).pack(side="left", padx=3, pady=6)
+            ctk.CTkLabel(row, text=f"{fund_show:.0f}%", font=ctk.CTkFont(size=11, weight="bold"), text_color=f_color, width=_W["Fund."]).pack(side="left", padx=3, pady=6)
+            ctk.CTkLabel(row, text=f"{stock['technical']:.0f}%", font=ctk.CTkFont(size=11, weight="bold"), text_color=t_color, width=_W["Tech."]).pack(side="left", padx=3, pady=6)
             # momentum column: price-trend continuation (6M/3M/1M returns, 52w-high, cross, RS)
             mom_v = stock.get('momentum', 0) or 0
             m_col2 = Theme.GREEN if mom_v >= 60 else Theme.YELLOW if mom_v >= 40 else Theme.RED
-            ctk.CTkLabel(row, text=f"{mom_v:.0f}%", font=ctk.CTkFont(size=11, weight="bold"), text_color=m_col2, width=55).pack(side="left", padx=5, pady=6)
+            ctk.CTkLabel(row, text=f"{mom_v:.0f}%", font=ctk.CTkFont(size=11, weight="bold"), text_color=m_col2, width=_W["Mom."]).pack(side="left", padx=3, pady=6)
             # (4/7) risk (safety) column + data-coverage column: higher is safer / better informed
             risk_v = stock.get('risk', 0) or 0
             r_col2 = Theme.GREEN if risk_v >= 60 else Theme.YELLOW if risk_v >= 40 else Theme.RED
-            ctk.CTkLabel(row, text=f"{risk_v:.0f}%", font=ctk.CTkFont(size=11, weight="bold"), text_color=r_col2, width=55).pack(side="left", padx=5, pady=6)
+            ctk.CTkLabel(row, text=f"{risk_v:.0f}%", font=ctk.CTkFont(size=11, weight="bold"), text_color=r_col2, width=_W["Risk"]).pack(side="left", padx=3, pady=6)
             # beta column (10% of overall): shows the beta SCORE in % (higher
             # beta -> higher score), same scale as the other pillars; the raw
             # beta is kept in the CSV export and used to derive this %.
@@ -259,16 +266,16 @@ class Top20Mixin:
             b_pctv = stock.get('beta_pct', 0) or 0
             b_txt = f"{b_pctv:.0f}%" if beta_v is not None else "-"
             b_col2 = Theme.GREEN if b_pctv >= 60 else Theme.YELLOW if b_pctv >= 40 else Theme.RED
-            ctk.CTkLabel(row, text=b_txt, font=ctk.CTkFont(size=11, weight="bold"), text_color=b_col2, width=55).pack(side="left", padx=5, pady=6)
+            ctk.CTkLabel(row, text=b_txt, font=ctk.CTkFont(size=11, weight="bold"), text_color=b_col2, width=_W["Beta"]).pack(side="left", padx=3, pady=6)
             for v in (stock.get('news'), stock.get('ownership')):   # '-' = no data: weight shared out
                 vc = Theme.TEXT_MUTED if v is None else Theme.GREEN if v >= 60 else Theme.YELLOW if v >= 40 else Theme.RED
                 ctk.CTkLabel(row, text="-" if v is None else f"{v:.0f}%", font=ctk.CTkFont(size=11, weight="bold"),
-                             text_color=vc, width=55).pack(side="left", padx=5, pady=6)
-            ctk.CTkLabel(row, text=f"{stock['combined']:.1f}%", font=ctk.CTkFont(size=12, weight="bold"), text_color=c_color, width=70).pack(side="left", padx=5, pady=6)
+                             text_color=vc, width=_W["News"]).pack(side="left", padx=3, pady=6)
+            ctk.CTkLabel(row, text=f"{stock['combined']:.1f}%", font=ctk.CTkFont(size=12, weight="bold"), text_color=c_color, width=_W["Overall"]).pack(side="left", padx=3, pady=6)
             cov_v = (stock.get('coverage', 0) or 0) * 100
             cov_color = Theme.GREEN if cov_v >= 85 else Theme.YELLOW if cov_v >= 55 else Theme.RED
-            ctk.CTkLabel(row, text=f"{cov_v:.0f}%", font=ctk.CTkFont(size=10, weight="bold"), text_color=cov_color, width=55).pack(side="left", padx=5, pady=6)
-            ctk.CTkLabel(row, text=rating, font=ctk.CTkFont(size=11, weight="bold"), text_color=rating_color, width=100).pack(side="left", padx=5, pady=6)
+            ctk.CTkLabel(row, text=f"{cov_v:.0f}%", font=ctk.CTkFont(size=10, weight="bold"), text_color=cov_color, width=_W["Data"]).pack(side="left", padx=3, pady=6)
+            ctk.CTkLabel(row, text=rating, font=ctk.CTkFont(size=11, weight="bold"), text_color=rating_color, width=_W["Rating"]).pack(side="left", padx=3, pady=6)
     def _analyze_ticker_from_score(self, stock):
         """Analyze a stock from the top 20 list."""
         ticker = stock['ticker']

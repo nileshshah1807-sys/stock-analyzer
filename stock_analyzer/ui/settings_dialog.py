@@ -107,7 +107,6 @@ class SettingsMixin:
                 self.toast(f"AI provider: {provider_var.get().upper()}", Theme.GREEN)
             if self.current_ticker:
                 self.update_ai_summary()
-                self.update_chat_tab()
         ctk.CTkButton(btns, text="Save", fg_color=Theme.GREEN, text_color=Theme.ON_ACCENT, width=120,
                       command=save_settings).pack(side="left", padx=10)
         ctk.CTkButton(btns, text="Cancel", fg_color=Theme.CARD_ALT, text_color=Theme.TEXT, width=120,

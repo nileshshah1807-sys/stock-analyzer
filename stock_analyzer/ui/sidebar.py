@@ -33,9 +33,9 @@ class SidebarMixin:
         self.ticker_entry.pack(padx=20, pady=5, fill="x")
         self.ticker_entry.bind("<Return>", self._ac_return)
         self.ticker_entry.bind("<KeyRelease>", self._show_autocomplete)
-        self.ticker_entry.bind("<Escape>", lambda e: self._hide_autocomplete())
-        self.ticker_entry.bind("<Down>", lambda e: self._ac_move(1))
-        self.ticker_entry.bind("<Up>", lambda e: self._ac_move(-1))
+        self.ticker_entry.bind("<Escape>", lambda e=None: self._hide_autocomplete())
+        self.ticker_entry.bind("<Down>", lambda e=None: self._ac_move(1))
+        self.ticker_entry.bind("<Up>", lambda e=None: self._ac_move(-1))
         ctk.CTkLabel(self.sidebar_scroll, text="Period:", anchor="w", text_color=Theme.TEXT_MUTED, font=ctk.CTkFont(size=11)).pack(padx=20, pady=(8, 0), fill="x")
         self.period_var = ctk.StringVar(value="1y")
         ctk.CTkOptionMenu(self.sidebar_scroll, variable=self.period_var, values=["1mo", "3mo", "6mo", "1y", "2y", "5y", "max"]).pack(padx=20, pady=5, fill="x")
@@ -205,9 +205,9 @@ class SidebarMixin:
                                 command=lambda t=ticker: self._select_ticker(t))
             btn.pack(fill="x")
             self._ac_btns.append(btn)
-        self._ac_popup.bind("<Escape>", lambda e: self._hide_autocomplete())
-        self._ac_popup.bind("<Down>", lambda e: self._ac_move(1))
-        self._ac_popup.bind("<Up>", lambda e: self._ac_move(-1))
+        self._ac_popup.bind("<Escape>", lambda e=None: self._hide_autocomplete())
+        self._ac_popup.bind("<Down>", lambda e=None: self._ac_move(1))
+        self._ac_popup.bind("<Up>", lambda e=None: self._ac_move(-1))
         self._ac_popup.bind("<Return>", self._ac_return)
         # ONE permanent click-away handler for the whole session. It used to be
         # re-bound for every popup and "removed" with unbind_all(funcid) - which
@@ -261,7 +261,7 @@ class SidebarMixin:
         except Exception:
             self._hide_autocomplete()
     def _hide_autocomplete(self, event=None):
-        if self._ac_popup and self._ac_popup.winfo_exists():
+        if getattr(self, "_ac_popup", None) and self._ac_popup.winfo_exists():
             try:
                 self._ac_popup.destroy()
             except Exception:

@@ -100,16 +100,16 @@ def test_forecast(client):
 
 def test_ai_local_and_visitor_key_never_echoed(client, monkeypatch):
     r = client.post("/api/ai-summary", json={"ticker": "DEMO.NS"})
-    assert r.status_code == 200 and "local engine" in r.json()["text"] and r.headers["cache-control"] == "no-store"
-    assert "Fundamental" in client.post("/api/chat", json={"ticker": "DEMO.NS", "question": "Is it a good score?"}).json()["answer"]
+    d = strict_json(r)
+    assert r.status_code == 200 and d["engine"] == "local" and r.headers["cache-control"] == "no-store"
+    assert [s["title"] for s in d["brief"]["sections"]][:2] == ["Score at a glance", "Price trend"]
     seen = {}
     monkeypatch.setattr("stock_analyzer.ai.llm_complete",
                         lambda settings, system, prompt, max_tokens=1024: seen.update(settings) or "LLM says hi")
-    r = client.post("/api/chat", json={"ticker": "DEMO.NS", "question": "why?", "provider": "openai",
-                                       "key": "sk-VISITOR-SECRET"})
-    assert r.json()["answer"] == "LLM says hi" and seen["openai_key"] == "sk-VISITOR-SECRET"
+    r = client.post("/api/ai-summary", json={"ticker": "DEMO.NS", "provider": "openai", "key": "sk-VISITOR-SECRET"})
+    assert r.json()["ai_text"] == "LLM says hi" and seen["openai_key"] == "sk-VISITOR-SECRET"
     assert "sk-VISITOR-SECRET" not in r.text
-    assert client.post("/api/chat", json={"ticker": "DEMO.NS", "question": "x" * 501}).status_code == 422
+    assert client.post("/api/chat", json={"ticker": "DEMO.NS", "question": "hi"}).status_code in (404, 405)
 
 
 def test_quotes_capped(client, monkeypatch):

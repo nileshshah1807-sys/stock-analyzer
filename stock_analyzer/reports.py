@@ -352,7 +352,7 @@ class ReportsMixin:
             ax_m.text(0.75, 0.38, f"{getattr(self, '_top20_total_scored', n)}", fontsize=26, fontweight='bold',
                       color='#00e5ff', ha='center', family='sans-serif')
             ax_m.text(0.75, 0.28, "SCANNED", fontsize=9, color='#aaaaaa', ha='center', family='sans-serif')
-            ax_m.text(0.5, 0.12, f"Market: {market_label}  |  Overall = " + SCORE_FORMULA,
+            ax_m.text(0.5, 0.12, textwrap.fill(f"Market: {market_label}  |  Overall = " + SCORE_FORMULA, 90),
                       fontsize=9, color='#888888', ha='center', family='sans-serif')
             # Footer
             ax_f = fig.add_axes([0.0, 0.0, 1.0, 0.07]); ax_f.axis('off')
@@ -361,118 +361,117 @@ class ReportsMixin:
             ax_f.text(0.5, 0.5, f"Generated {now_str}  |  {APP_VERSION}  |  Not investment advice",
                       fontsize=9, color='#888888', ha='center', va='center', family='sans-serif')
             pdf.savefig(fig, bbox_inches='tight', facecolor=fig.get_facecolor()); plt.close(fig)
-            # ===================== PAGE 2: RANKED TABLE =====================
-            fig2 = Figure(figsize=(8.5, 11)); fig2.patch.set_facecolor('#1a1a2e')
-            ax2 = fig2.add_axes([0.04, 0.04, 0.92, 0.90]); ax2.axis('off')
-            ax2.set_xlim(0, 1); ax2.set_ylim(0, 1)
-            ax2.text(0.5, 0.97, "TOP 20 RANKED STOCKS", fontsize=20, fontweight='bold',
-                     color='#00e5ff', ha='center', family='sans-serif')
-            _sub = (f"{market_label} market  -  Overall = {SCORE_FORMULA}"
-                    "  -  STRONG / POSITIVE rows only  -  duplicate listings merged, most liquid kept")
-            if getattr(self, "_top20_fund_off", False):
-                _sub += "  |  FUNDAMENTALS OFFLINE THIS RUN - ranked on the other parts only"
-            ax2.text(0.5, 0.93, _sub, fontsize=9, color='#aaaaaa', ha='center', family='sans-serif')
-            # Column geometry (x fractions) - Fund./Tech./Mom./Risk show weighted points
-            cols = [("#", 0.035), ("Ticker", 0.09), ("Company", 0.135),
-                    ("Mkt", 0.06), ("Price", 0.075), ("Fund. /30", 0.075),
-                    ("Tech. /20", 0.07), ("Mom. /10", 0.06), ("Risk /10", 0.06),
-                    ("Beta /10", 0.06), ("News /10", 0.06), ("Own. /10", 0.06),
-                    ("Overall", 0.08), ("Rating", 0.08)]
-            # compute x positions left-aligned, cumulative
-            x_positions = [0.0]
-            for _, w in cols:
-                x_positions.append(x_positions[-1] + w)
-            y_top = 0.89
-            row_h = 0.034
-            # Header band
-            ax2.add_patch(mpatches.Rectangle((0, y_top), 1, row_h, facecolor="#16213e", edgecolor='none'))
-            for (name, w), x in zip(cols, x_positions):
-                ax2.text(x + 0.01, y_top + row_h / 2, name, fontsize=8.5, fontweight='bold',
-                         color='#00e5ff', va='center', family='sans-serif')
-            # Rows
-            for rank, stock in enumerate(stocks, 1):
-                y = y_top - rank * row_h
-                # alternating row background, top-3 highlighted
-                if rank <= 3:
-                    bg = "#16331a"
-                elif rank % 2 == 0:
-                    bg = "#1f1f3a"
-                else:
-                    bg = "#1a1a2e"
-                ax2.add_patch(mpatches.Rectangle((0, y), 1, row_h, facecolor=bg, edgecolor='none'))
-                combined = stock['combined']
-                rating, _ = self._rating_for(combined)
-                # medal color
-                if rank == 1:
-                    medal = '#ffd700'
-                elif rank == 2:
-                    medal = '#c0c0c0'
-                elif rank == 3:
-                    medal = '#cd7f32'
-                else:
-                    medal = '#aaaaaa'
-                fund = stock.get('fundamental_adj', stock['fundamental'])
-                tech = stock['technical']; risk = stock.get('risk', 0) or 0
-                mom = stock.get('momentum', 0) or 0
-                beta_pct = stock.get('beta_pct', 0) or 0
-                # weighted points under the 30/20/10/10/10/10/10 blend; a part with
-                # no data shares its weight out, so the points still add up to Overall
-                nw, ow = stock.get('news'), stock.get('ownership')
-                scale = 1 / (0.80 + (0.10 if nw is not None else 0) + (0.10 if ow is not None else 0))
-                f_pts = fund * 0.30 * scale; t_pts = tech * 0.20 * scale
-                m_pts = mom * 0.10 * scale; r_pts = risk * 0.10 * scale; b_pts = beta_pct * 0.10 * scale
-                f_col = '#00cc00' if fund >= 60 else '#ffcc00' if fund >= 40 else '#ff6666'
-                t_col = '#00cc00' if tech >= 60 else '#ffcc00' if tech >= 40 else '#ff6666'
-                mo_col = '#00cc00' if mom >= 60 else '#ffcc00' if mom >= 40 else '#ff6666'
-                r_col = '#00cc00' if risk >= 60 else '#ffcc00' if risk >= 40 else '#ff6666'
-                b_col = '#00cc00' if beta_pct >= 60 else '#ffcc00' if beta_pct >= 40 else '#ff6666'
-                c_col = '#00cc00' if combined >= 60 else '#ffcc00' if combined >= 40 else '#ff6666'
-                cy = y + row_h / 2
-                ax2.text(x_positions[0] + 0.01, cy, f"{rank}", fontsize=9, fontweight='bold',
-                         color=medal, va='center', family='sans-serif')
-                ax2.text(x_positions[1] + 0.01, cy, str(stock['ticker']), fontsize=9, fontweight='bold',
-                         color='#00e5ff', va='center', family='sans-serif')
-                ax2.text(x_positions[2] + 0.01, cy, str(stock.get('company', ''))[:26], fontsize=7.5,
-                         color='#cccccc', va='center', family='sans-serif')
-                m_col = '#00cc00' if stock['market'] == "US" else '#ff6600'
-                ax2.text(x_positions[3] + 0.01, cy, str(stock['market']), fontsize=8,
-                         color=m_col, va='center', family='sans-serif')
-                ax2.text(x_positions[4] + 0.01, cy, str(stock['price']), fontsize=8,
-                         color='white', va='center', family='sans-serif')
-                ax2.text(x_positions[5] + 0.01, cy, f"{f_pts:.1f}", fontsize=8.5, fontweight='bold',
-                         color=f_col, va='center', family='sans-serif')
-                ax2.text(x_positions[6] + 0.01, cy, f"{t_pts:.1f}", fontsize=8.5, fontweight='bold',
-                         color=t_col, va='center', family='sans-serif')
-                ax2.text(x_positions[7] + 0.01, cy, f"{m_pts:.1f}", fontsize=8.5, fontweight='bold',
-                         color=mo_col, va='center', family='sans-serif')
-                ax2.text(x_positions[8] + 0.01, cy, f"{r_pts:.1f}", fontsize=8.5, fontweight='bold',
-                         color=r_col, va='center', family='sans-serif')
-                ax2.text(x_positions[9] + 0.01, cy, f"{b_pts:.1f}", fontsize=8.5, fontweight='bold',
-                         color=b_col, va='center', family='sans-serif')
-                for k, v in ((10, nw), (11, ow)):
-                    vc = '#888888' if v is None else '#00cc00' if v >= 60 else '#ffcc00' if v >= 40 else '#ff6666'
-                    ax2.text(x_positions[k] + 0.01, cy, "-" if v is None else f"{v * 0.10 * scale:.1f}",
-                             fontsize=8.5, fontweight='bold', color=vc, va='center', family='sans-serif')
-                ax2.text(x_positions[12] + 0.01, cy, f"{combined:.1f}", fontsize=9, fontweight='bold',
-                         color=c_col, va='center', family='sans-serif')
-                # rating pill
-                _, rcol = self._rating_for(combined)
-                ax2.add_patch(mpatches.FancyBboxPatch((x_positions[13] + 0.005, y + 0.006),
-                                                      cols[13][1] - 0.01, row_h - 0.012,
-                                                      boxstyle="round,pad=0.004",
-                                                      facecolor=rcol, edgecolor='none', alpha=0.9))
-                ax2.text(x_positions[13] + cols[13][1] / 2, cy, rating, fontsize=6.8, fontweight='bold',
-                         color='#0a0a0a', ha='center', va='center', family='sans-serif')
-            ax2.text(0.0, 0.16, "Columns show weighted points earned (out of 30 / 20 / 10 / 10 / 10 / 10 / 10); '-' = no data, its weight shared over the others. Overall = total points out of 100.",
-                     fontsize=8, color='#888888', family='sans-serif')
-            ax2.text(0.0, 0.135, "Fundamental points = raw score x data coverage x 0.30 (loss-makers are penalized). Higher Risk points = safer stock.",
-                     fontsize=8, color='#888888', family='sans-serif')
-            ax2.text(0.0, 0.11, "Hard gates applied before scoring: penny stocks (< Rs10 / $5) and illiquid counters (< Rs50 lakh / $100k avg daily value) are excluded.",
-                     fontsize=8, color='#888888', family='sans-serif')
-            ax2.text(0.0, 0.085, "Scores are informational only, not investment advice. Markets carry risk - do your own research.",
-                     fontsize=8, color='#888888', family='sans-serif')
-            _pdf_brand_footer(fig2, "Daily Top 20 - Ranked Stocks")
-            pdf.savefig(fig2, bbox_inches='tight', facecolor=fig2.get_facecolor()); plt.close(fig2)
+            # ===================== PAGE 2+: RANKED TABLE (landscape, print-friendly) =====================
+            # Column widths in inches, normalised to the page so nothing overlaps.
+            # align: l = left, c = centre, r = right
+            cols = [("#", "", 0.35, "c"), ("Ticker", "", 1.50, "l"), ("Company", "", 1.90, "l"),
+                    ("Mkt", "", 0.50, "c"), ("Price", "", 0.95, "r"),
+                    ("Fund.", "out of 30", 0.58, "c"), ("Tech.", "out of 20", 0.58, "c"),
+                    ("Mom.", "out of 10", 0.58, "c"), ("Risk", "out of 10", 0.58, "c"),
+                    ("Beta", "out of 10", 0.58, "c"), ("News", "out of 10", 0.58, "c"),
+                    ("Own.", "out of 10", 0.58, "c"), ("Overall", "out of 100", 0.72, "c"),
+                    ("Rating", "", 0.95, "c")]
+            tot_in = sum(c[2] for c in cols)
+            widths = [c[2] / tot_in for c in cols]
+            xs = [sum(widths[:i]) for i in range(len(cols))]
+            usable_in = 11 * 0.94
+
+            def _fit(text, col, size, bold=False):
+                # shortcut: average-glyph width estimate, not exact text metrics
+                room = int(widths[col] * usable_in * 72 / (size * (0.66 if bold else 0.56))) - 1
+                text = str(text)
+                if len(text) > room:
+                    text = text[:max(1, room - 1)].rstrip() + "…"
+                return text.replace("$", r"\$")   # "$" would switch matplotlib to maths mode
+
+            def _cell(ax, col, cy, text, size=9, color='#1b1b1b', bold=False, fit=True):
+                align = cols[col][3]
+                pad = 0.006
+                x = (xs[col] + pad if align == "l" else xs[col] + widths[col] - pad if align == "r"
+                     else xs[col] + widths[col] / 2)
+                ax.text(x, cy, _fit(text, col, size, bold) if fit else str(text), fontsize=size, color=color, va='center',
+                        ha={"l": "left", "r": "right", "c": "center"}[align],
+                        fontweight='bold' if bold else 'normal', family='sans-serif')
+
+            def _band(v):
+                if v is None:
+                    return '#9e9e9e'
+                return '#13823a' if v >= 60 else '#b36b00' if v >= 40 else '#c62828'
+
+            medals = {1: '#b8860b', 2: '#607080', 3: '#a0522d'}
+            per_page = 20
+            pages = [stocks[i:i + per_page] for i in range(0, max(n, 1), per_page)]
+            for pg, chunk in enumerate(pages):
+                fig2 = Figure(figsize=(11, 8.5)); fig2.patch.set_facecolor('white')
+                ax2 = fig2.add_axes([0.03, 0.05, 0.94, 0.91]); ax2.axis('off')
+                ax2.set_xlim(0, 1); ax2.set_ylim(0, 1)
+                ax2.text(0.0, 0.975, "TOP 20 RANKED STOCKS" + (f"  (page {pg + 1})" if len(pages) > 1 else ""),
+                         fontsize=18, fontweight='bold', color='#1a1a2e', va='center', family='sans-serif')
+                ax2.text(1.0, 0.975, f"{market_label} market  |  {now_str}", fontsize=9, color='#555555',
+                         ha='right', va='center', family='sans-serif')
+                ax2.text(0.0, 0.935, "Overall = " + SCORE_FORMULA, fontsize=8.5, color='#333333',
+                         va='center', family='sans-serif')
+                _sub = "STRONG / POSITIVE rows only  -  duplicate listings merged, most liquid kept"
+                if getattr(self, "_top20_fund_off", False):
+                    _sub += "  |  FUNDAMENTALS OFFLINE THIS RUN - ranked on the other parts only"
+                ax2.text(0.0, 0.908, _sub, fontsize=8.5, color='#555555', va='center', family='sans-serif')
+                # header band: name on top, scale ("out of 30") underneath
+                hdr_top, hdr_h, row_h = 0.885, 0.06, 0.035
+                hdr_y = hdr_top - hdr_h
+                ax2.add_patch(mpatches.Rectangle((0, hdr_y), 1, hdr_h, facecolor='#1a1a2e', edgecolor='none'))
+                for i, (name, unit, _, _) in enumerate(cols):
+                    _cell(ax2, i, hdr_y + hdr_h * (0.64 if unit else 0.5), name, 9.5, 'white', True, False)
+                    if unit:
+                        _cell(ax2, i, hdr_y + hdr_h * 0.26, unit, 7, '#b8c7d9', fit=False)
+                for j, stock in enumerate(chunk):
+                    rank = pg * per_page + j + 1
+                    y = hdr_y - (j + 1) * row_h
+                    bg = '#e9f6ec' if rank <= 3 else '#f3f6fa' if j % 2 else 'white'
+                    ax2.add_patch(mpatches.Rectangle((0, y), 1, row_h, facecolor=bg, edgecolor='none'))
+                    ax2.plot([0, 1], [y, y], color='#d5dce4', linewidth=0.6)
+                    cy = y + row_h / 2
+                    combined = stock['combined']
+                    rating, rcol = self._rating_for(combined)
+                    fund = stock.get('fundamental_adj', stock['fundamental'])
+                    tech = stock['technical']
+                    mom = stock.get('momentum', 0) or 0
+                    risk = stock.get('risk', 0) or 0
+                    beta_pct = stock.get('beta_pct', 0) or 0
+                    # weighted points under the 30/20/10/10/10/10/10 blend; a part with
+                    # no data shares its weight out, so the points still add up to Overall
+                    nw, ow = stock.get('news'), stock.get('ownership')
+                    scale = 1 / (0.80 + (0.10 if nw is not None else 0) + (0.10 if ow is not None else 0))
+                    _cell(ax2, 0, cy, rank, 10, medals.get(rank, '#555555'), True)
+                    _cell(ax2, 1, cy, stock['ticker'], 9.5, '#0b5ea8', True)
+                    _cell(ax2, 2, cy, stock.get('company', ''), 8.5, '#333333')
+                    _cell(ax2, 3, cy, stock['market'], 8.5,
+                          '#13823a' if stock['market'] == "US" else '#d35400', True)
+                    _cell(ax2, 4, cy, stock['price'], 9)
+                    for col, raw, w in ((5, fund, 0.30), (6, tech, 0.20), (7, mom, 0.10), (8, risk, 0.10),
+                                        (9, beta_pct, 0.10), (10, nw, 0.10), (11, ow, 0.10)):
+                        _cell(ax2, col, cy, "-" if raw is None else f"{raw * w * scale:.1f}", 9.5, _band(raw), True)
+                    _cell(ax2, 12, cy, f"{combined:.1f}", 10.5, _band(combined), True)
+                    # rating pill, full column width minus a margin so the word always fits
+                    ax2.add_patch(mpatches.FancyBboxPatch((xs[13] + 0.008, y + 0.0055), widths[13] - 0.016,
+                                                          row_h - 0.011, boxstyle="round,pad=0.002",
+                                                          facecolor=rcol, edgecolor='none'))
+                    ax2.text(xs[13] + widths[13] / 2, cy, rating, fontsize=8.5, fontweight='bold',
+                             color='#0a0a0a', ha='center', va='center', family='sans-serif')
+                # thin column dividers so values never run into each other
+                rows_bottom = hdr_y - len(chunk) * row_h
+                for x in xs[1:]:
+                    ax2.plot([x, x], [rows_bottom, hdr_y], color='#d5dce4', linewidth=0.6)
+                ax2.plot([0, 1], [rows_bottom, rows_bottom], color='#9aa6b2', linewidth=0.8)
+                notes = [
+                    "Score columns show weighted points earned; '-' = no data, its weight is shared over the other parts. Overall = total points out of 100.",
+                    "Fundamental points = raw score x data coverage x 0.30 (loss-makers are penalized). Higher Risk points = safer stock.",
+                    r"Excluded before scoring: penny stocks (< Rs10 / \$5) and illiquid counters (< Rs50 lakh / \$100k average daily value).",
+                    "Colours: green = strong (60+), amber = middling (40-60), red = weak (< 40). Informational only, not investment advice.",
+                ]
+                for k, line in enumerate(notes):
+                    ax2.text(0.0, 0.085 - k * 0.024, line, fontsize=8, color='#555555', family='sans-serif')
+                _pdf_brand_footer(fig2, "Daily Top 20 - Ranked Stocks")
+                pdf.savefig(fig2, facecolor='white'); plt.close(fig2)
             # ===================== PAGE 3: SCORE BARS + DISTRIBUTION =====================
             fig3 = Figure(figsize=(8.5, 11)); fig3.patch.set_facecolor('white')
             ax_h3 = fig3.add_axes([0.0, 0.93, 1.0, 0.07]); ax_h3.axis('off')
@@ -481,7 +480,7 @@ class ReportsMixin:
             ax_h3.text(0.5, 0.5, "SCORE BREAKDOWN", fontsize=18, fontweight='bold',
                        color='white', ha='center', va='center', family='sans-serif')
             # Horizontal score bars (one per stock)
-            ax_bar = fig3.add_axes([0.30, 0.46, 0.64, 0.42])
+            ax_bar = fig3.add_axes([0.20, 0.42, 0.74, 0.47])
             ax_bar.set_facecolor('white')
             tickers_lbl = [s['ticker'] for s in stocks][::-1]
             combined_vals = [s['combined'] for s in stocks][::-1]
@@ -509,38 +508,39 @@ class ReportsMixin:
             sizes = [counts[k] for k in labels]
             dcolors = {'STRONG': '#00cc00', 'POSITIVE': '#66ff33', 'NEUTRAL': '#ffcc00', 'WEAK': '#ff3333'}
             colors = [dcolors[k] for k in labels]
-            ax_donut = fig3.add_axes([0.06, 0.40, 0.24, 0.30])
+            # below the bars (not beside them, where it covered the ticker names);
+            # counts go in a legend so a single 100% slice has no overlapping labels
+            ax_donut = fig3.add_axes([0.30, 0.255, 0.14, 0.105])
             if sizes:
-                wedges, texts, autotexts = ax_donut.pie(sizes, labels=labels, colors=colors, autopct='%1.0f%%',
-                                                    startangle=90, wedgeprops=dict(width=0.4),
-                                                    textprops={'fontsize': 7})
-                for at in autotexts:
-                    at.set_color('#333333'); at.set_fontweight('bold')
+                ax_donut.pie(sizes, colors=colors, startangle=90, wedgeprops=dict(width=0.4))
                 ax_donut.set_title("Rating mix", fontsize=10, fontweight='bold')
+                ax_donut.legend([f"{k}: {counts[k]}" for k in labels], loc='center left',
+                                bbox_to_anchor=(1.15, 0.5), fontsize=9, frameon=False)
             else:
                 ax_donut.text(0.5, 0.5, "no data", ha='center'); ax_donut.axis('off')
             # Summary cards
-            ax_sum = fig3.add_axes([0.06, 0.06, 0.88, 0.28]); ax_sum.axis('off')
+            ax_sum = fig3.add_axes([0.06, 0.05, 0.88, 0.19]); ax_sum.axis('off')
             ax_sum.set_xlim(0, 1); ax_sum.set_ylim(0, 1)
             cards = [
-                ("Avg Overall", f"{avg_combined:.1f}%", '#00e5ff'),
-                ("Avg Fundamental", f"{avg_fund:.1f}%", '#00cc00'),
+                ("Avg Overall", f"{avg_combined:.1f}%", '#0089a0'),
+                ("Avg Fundamental", f"{avg_fund:.1f}%", '#13823a'),
                 ("Avg Technical", f"{avg_tech:.1f}%", '#ff6600'),
-                ("Positive+", f"{buy_count}", '#00cc00'),
-                ("Scanned", f"{getattr(self, '_top20_total_scored', n)}", '#00e5ff'),
-                ("Ranked #1", stocks[0]['ticker'] if stocks else "-", '#ffd700'),
+                ("Positive+", f"{buy_count}", '#13823a'),
+                ("Scanned", f"{getattr(self, '_top20_total_scored', n)}", '#0089a0'),
+                ("Ranked #1", stocks[0]['ticker'] if stocks else "-", '#b8860b'),
             ]
             cw = 1.0 / len(cards)
             for i, (lab, val, col) in enumerate(cards):
                 x0 = i * cw
-                ax_sum.add_patch(mpatches.FancyBboxPatch((x0 + 0.005, 0.25), cw - 0.01, 0.6,
-                                                         boxstyle="round,pad=0.01", facecolor='#f0f4f8',
+                ax_sum.add_patch(mpatches.FancyBboxPatch((x0 + 0.012, 0.32), cw - 0.024, 0.62,
+                                                         boxstyle="round,pad=0.004", facecolor='#f0f4f8',
                                                          edgecolor=col, linewidth=1.5))
-                ax_sum.text(x0 + cw / 2, 0.66, val, fontsize=15, fontweight='bold',
+                ax_sum.text(x0 + cw / 2, 0.66, val, fontsize=min(15, 66 / (0.66 * max(len(val), 1))), fontweight='bold',   # long tickers shrink to fit the card
+                           
                             color=col, ha='center', family='sans-serif')
-                ax_sum.text(x0 + cw / 2, 0.40, lab, fontsize=7.5, color='#666666',
+                ax_sum.text(x0 + cw / 2, 0.42, lab, fontsize=7.5, color='#666666',
                             ha='center', family='sans-serif')
-            ax_sum.text(0.5, 0.10, "Scoring: " + SCORE_FORMULA + ". Stocks only (no ETFs) from NYSE/NASDAQ/NSE/BSE. STRONG / POSITIVE rows only. Not investment advice.",
+            ax_sum.text(0.5, 0.02, textwrap.fill("Scoring: " + SCORE_FORMULA + ". Stocks only (no ETFs) from NYSE/NASDAQ/NSE/BSE. STRONG / POSITIVE rows only. Not investment advice.", 120),
                         fontsize=8, color='#888888', ha='center', family='sans-serif')
             _pdf_brand_footer(fig3, "Daily Top 20 - Score Breakdown")
             pdf.savefig(fig3, bbox_inches='tight', facecolor='white'); plt.close(fig3)

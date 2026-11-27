@@ -24,7 +24,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from stock_analyzer.ai import AISummarizer, chat_answer
+from stock_analyzer.ai import ai_summary as build_ai_summary
 from stock_analyzer.analysis.backtest import verdict
 from stock_analyzer.analysis.forecast import monte_carlo_forecast
 from stock_analyzer.analysis.indicators import TechnicalIndicators
@@ -129,7 +129,7 @@ _STOCKS = {}
 
 def _load(ticker, period):
     """pipeline.load_stock with a 5-minute in-memory cache: the Overview,
-    Chat, Forecast and PDF of one stock reuse one fetch on a warm instance."""
+    AI Summary, Forecast and PDF of one stock reuse one fetch on a warm instance."""
     key = (ticker, period)
     hit = _STOCKS.get(key)
     if hit and time.time() - hit[0] < 300:
@@ -250,7 +250,6 @@ class AIRequest(BaseModel):
     provider: str = "local"
     key: str = Field("", max_length=300)
     model: str = Field("", max_length=80)
-    question: str = Field("", max_length=500)
 
 def _settings(req):
     prov = req.provider if req.provider in ("openai", "gemini") else "local"
@@ -266,21 +265,8 @@ def ai_summary(req: AIRequest):
     t = _ticker(req.ticker)
     r = _load(t, req.period if req.period in PERIODS else "1y")
     pct = overview_cards(r["data"], r["info"], t)[1]
-    text = AISummarizer.summarize(t, r["news"], pct, _settings(req))
-    return JSONResponse({"text": text}, headers={"Cache-Control": "no-store"})
-
-@app.post("/api/chat")
-def chat(req: AIRequest):
-    if not req.question.strip():
-        raise HTTPException(400, "Ask a question first.")
-    t = _ticker(req.ticker)
-    r = _load(t, req.period if req.period in PERIODS else "1y")
-    try:
-        sc = _scores(t, r)
-    except Exception:
-        sc = None
-    answer = chat_answer(req.question.strip(), t, r["info"], r["data"], r["news"], _settings(req), sc)
-    return JSONResponse({"answer": answer}, headers={"Cache-Control": "no-store"})
+    res = build_ai_summary(t, r["info"], r["data"], r["news"], _scores(t, r), pct, _settings(req))
+    return JSONResponse(_clean(res), headers={"Cache-Control": "no-store"})
 
 @app.get("/api/shareholding/{ticker}")
 def shareholding(ticker: str):

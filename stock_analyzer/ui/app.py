@@ -76,7 +76,6 @@ class StockAnalyzerApp(SidebarMixin, TickerDbMixin, AnalysisMixin, HomeMixin, St
         self.auto_refresh_job = None
         self.current_ai_summary = ""
         self.current_forecast = None
-        self.chat_history = []
         self.show_sma20 = tk.BooleanVar(value=True)
         self.show_sma50 = tk.BooleanVar(value=True)
         self.show_sma200 = tk.BooleanVar(value=False)
@@ -168,7 +167,9 @@ class StockAnalyzerApp(SidebarMixin, TickerDbMixin, AnalysisMixin, HomeMixin, St
     def _on_f5(self, event=None):
         try:
             w = self.focus_get()
-            if w and w != self.ticker_entry:
+            # focus sits on the CTkEntry's INNER tk Entry, never the CTkEntry itself:
+            # comparing with the wrapper alone made F5 in the ticker box do nothing
+            if w and w not in (self.ticker_entry, getattr(self.ticker_entry, "_entry", None)):
                 wc = getattr(w, "winfo_class", lambda: "")()
                 if wc in ("Entry", "TEntry", "Text", "CTkEntry"):
                     return "break"
@@ -192,7 +193,7 @@ class StockAnalyzerApp(SidebarMixin, TickerDbMixin, AnalysisMixin, HomeMixin, St
             pass
         # NOTE: Backtest tab removed
         for name in ["Home", "Overview", "Charts", "Fundamental", "Technical", "Score",
-                     "News", "AI Summary", "Chat", "Forecast", "Top 20",
+                     "News", "AI Summary", "Forecast", "Top 20",
                      "Shareholding", "Business Orders"]:
             self.tabs.add(name)
         self._build_home_tab()
@@ -208,7 +209,7 @@ class StockAnalyzerApp(SidebarMixin, TickerDbMixin, AnalysisMixin, HomeMixin, St
     def update_all_tabs(self):
         for fn in [self.update_overview, self.update_charts, self.update_fundamental, self.update_technical,
                    self.update_scorecard, self.update_news, self.update_ai_summary,
-                   self.update_chat_tab, self.update_forecast_tab]:
+                   self.update_forecast_tab]:
             try:
                 fn()
             except Exception as e:
