@@ -356,3 +356,34 @@ def format_number(value, currency="$"):
         return f"{currency}{value:,.0f}"
     except Exception:
         return str(value)
+
+def cagr(vals, years=None):
+    """Compound yearly growth between the oldest and newest of yearly values
+    (oldest first), over the last `years` years when given. None when there are
+    fewer than 2 points or either end is not positive (a loss year has no CAGR)."""
+    vals = [v for v in (vals or []) if v is not None]
+    if years:
+        vals = vals[-(years + 1):]
+    if len(vals) < 2 or vals[0] <= 0 or vals[-1] <= 0:
+        return None
+    return (vals[-1] / vals[0]) ** (1.0 / (len(vals) - 1)) - 1.0
+
+def multiyear_extras(revenue=None, net_income=None, fcf=None, assets=None, ebitda=None, scale=1.0):
+    """The Multibagger screen's multi-year figures from yearly series (oldest
+    first; money in units * scale): up to 5-year sales / profit growth, latest
+    and 3-year free cash flow, and 3-year asset vs operating-profit growth."""
+    out = {}
+    for key, series in (("salesGrowth5y", revenue), ("profitGrowth5y", net_income)):
+        g = cagr(series, 5)
+        if g is not None:
+            out[key] = round(g, 4)
+            out["growthYears"] = min(5, len([v for v in series if v is not None]) - 1)
+    f = [v for v in (fcf or []) if v is not None]
+    if f:
+        out["fcfLatest"] = f[-1] * scale
+        out["fcf3y"] = sum(f[-3:]) * scale
+    for key, series in (("assetGrowth3y", assets), ("ebitdaGrowth3y", ebitda)):
+        g = cagr(series, 3)
+        if g is not None:
+            out[key] = round(g, 4)
+    return out

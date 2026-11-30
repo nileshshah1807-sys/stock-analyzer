@@ -22,6 +22,7 @@ from stock_analyzer.ui.settings_dialog import SettingsMixin
 from stock_analyzer.ui.shareholding_tab import ShareholdingMixin
 from stock_analyzer.ui.orders_tab import OrdersMixin
 from stock_analyzer.scanner import Top20ScanMixin
+from stock_analyzer.ui.multibagger import MultibaggerMixin
 from stock_analyzer.ui.top20 import Top20Mixin
 from stock_analyzer.ui.backtest_panel import BacktestMixin
 from stock_analyzer.reports import ReportsMixin
@@ -29,7 +30,7 @@ from stock_analyzer.reports import ReportsMixin
 
 class StockAnalyzerApp(SidebarMixin, TickerDbMixin, AnalysisMixin, HomeMixin, StockTabsMixin,
                        ChartsMixin, AssistantMixin, SettingsMixin, ShareholdingMixin, OrdersMixin,
-                       Top20ScanMixin, Top20Mixin, BacktestMixin, ReportsMixin, ctk.CTk):
+                       Top20ScanMixin, Top20Mixin, MultibaggerMixin, BacktestMixin, ReportsMixin, ctk.CTk):
     """Main window. Each tab / area lives in its own mixin module; this class
     wires them together and holds the shared window-level behaviour."""
     def report_callback_exception(self, exc, val, tb):
@@ -188,16 +189,17 @@ class StockAnalyzerApp(SidebarMixin, TickerDbMixin, AnalysisMixin, HomeMixin, St
                                    command=self._on_tab_selected)
         self.tabs.grid(row=0, column=1, sticky="nsew", padx=15, pady=15)
         try:
-            self.tabs._segmented_button.configure(font=ctk.CTkFont(size=14, weight="bold"), height=40)
+            self.tabs._segmented_button.configure(font=ctk.CTkFont(size=13, weight="bold"), height=40)
         except Exception:
             pass
         # NOTE: Backtest tab removed
         for name in ["Home", "Overview", "Charts", "Fundamental", "Technical", "Score",
-                     "News", "AI Summary", "Forecast", "Top 20",
+                     "News", "AI Summary", "Forecast", "Top 20", "Multibagger",
                      "Shareholding", "Business Orders"]:
             self.tabs.add(name)
         self._build_home_tab()
         self._build_top20_tab()      # build the in-app Top 20 scores tab
+        self._build_multibagger_tab()  # small profitable compounders screen
         self._build_shareholding_tab()  # promoter/FII/DII/MF holding-change tab
         self._build_business_orders_tab()  # business order-book / backlog + market-cap tab
     def _on_tab_selected(self):

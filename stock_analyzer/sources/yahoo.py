@@ -12,7 +12,7 @@ from stock_analyzer import browser_http
 from stock_analyzer.config import MARKET_INDICES, USER_AGENTS
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources.symbols import yahoo_symbol
-from stock_analyzer.utils import _http_get, _safe_num, retry_call
+from stock_analyzer.utils import _http_get, _safe_num, multiyear_extras, retry_call
 
 _yf_quote_session = {"opener": None, "crumb": None, "ts": 0.0, "ua": None}
 
@@ -305,7 +305,8 @@ def fetch_yahoo_timeseries_metrics(ticker):
              "annualNetIncome", "annualTotalRevenue",
              "annualStockholdersEquity", "quarterlyStockholdersEquity",
              "annualTotalDebt", "quarterlyTotalDebt",
-             "annualCurrentAssets", "annualCurrentLiabilities")
+             "annualCurrentAssets", "annualCurrentLiabilities",
+             "annualFreeCashFlow", "annualEBITDA", "annualTotalAssets")
     now = int(time.time())
     url = ("https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/"
            + urllib.parse.quote(str(ticker), safe="")
@@ -367,6 +368,9 @@ def fetch_yahoo_timeseries_metrics(ticker):
     ca, cl = last("annualCurrentAssets"), last("annualCurrentLiabilities")
     if ca is not None and cl:
         info["currentRatio"] = ca / cl
+    # Multibagger screen: multi-year growth, free cash flow, assets vs EBITDA
+    info.update(multiyear_extras(ar, an, series.get("annualFreeCashFlow"),
+                                 series.get("annualTotalAssets"), series.get("annualEBITDA")))
     if info:
         info["fundamentalsSource"] = "yahoo timeseries"
     return info

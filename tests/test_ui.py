@@ -442,7 +442,7 @@ def _fill(app, data, info):
 
 
 TAB_NAMES = ["Home", "Overview", "Charts", "Fundamental", "Technical", "Score", "News", "AI Summary",
-             "Forecast", "Top 20", "Shareholding", "Business Orders"]
+             "Forecast", "Top 20", "Multibagger", "Shareholding", "Business Orders"]
 THEMES = ["Neon Pro", "Light Pro", "Dark Pro", "Dark Blue", "Midnight", "High Contrast"]
 
 
@@ -576,10 +576,9 @@ def test_analyze_closes_the_floating_suggestion_list(bare_app):
     app._fetching = False
     app._ac_popup = ctk.CTkToplevel(app)
     app._ac_matches, app._ac_sel, app._ac_btns = ["AAPL"], -1, []
-    app.ticker_var = ctk.StringVar(value="")       # empty ticker: fetch_data stops right after closing it
+    app.ticker_var = ctk.StringVar(value="AAPL")
+    app._fetch_lock, app.ticker_db = threading.Lock(), {}
+    app._fetch_thread = lambda t: None             # no network: only the start of fetch_data matters
     app.toast = lambda *a, **k: None
-    try:
-        app.fetch_data()
-    except Exception:
-        pass
+    app.fetch_data()
     assert app._ac_popup is None, "the always-on-top suggestion list stayed open after F5 / ANALYZE"

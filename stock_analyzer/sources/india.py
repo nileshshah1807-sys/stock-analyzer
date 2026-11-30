@@ -13,7 +13,7 @@ from stock_analyzer import browser_http
 from stock_analyzer.config import USER_AGENTS
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources import symbols
-from stock_analyzer.utils import _http_get, _safe_num, run_parallel
+from stock_analyzer.utils import _http_get, _safe_num, multiyear_extras, run_parallel
 
 def fetch_bse_quote_data(code):
     """LIVE price snapshot from the official bseindia.com scrip-header API (the
@@ -601,6 +601,36 @@ def fetch_india_official_info(ticker, cross=None):
     merged.update(got.get("pledge") or {})
     return merged
 
+def _screener_multiyear(html, row_vals, sg, pg):
+    """Multibagger screen figures from a screener.in company page: 5-year
+    compounded sales / profit growth, 3-year average ROCE, free cash flow
+    (latest and 3-year total, rupees) and 3-year growth of total assets vs
+    operating profit. Statement figures are in Rs crore."""
+    out = {}
+    if sg.get("5y") is not None:
+        out["salesGrowth5y"] = round(sg["5y"] / 100.0, 4)
+    if pg.get("5y") is not None:
+        out["profitGrowth5y"] = round(pg["5y"] / 100.0, 4)
+    if out:
+        out["growthYears"] = 5
+
+    def section(sec_id, span):
+        i = html.find(f'id="{sec_id}"')
+        return html[i:i + span] if i > 0 else ""
+
+    pl = section("profit-loss", 30000)
+    op = row_vals(pl, "Operating Profit")
+    if op and "TTM" in pl[:6000]:
+        op = op[:-1]                  # the last P&L column is trailing-12-months, not a year
+    extras = multiyear_extras(fcf=row_vals(section("cash-flow", 20000), "Free Cash Flow"),
+                              assets=row_vals(section("balance-sheet", 25000), "Total Liabilities"),
+                              ebitda=op, scale=1e7)
+    out.update(extras)
+    roce = row_vals(section("ratios", 20000), "ROCE %")
+    if roce:
+        out["roce3yAvg"] = round(sum(roce[-3:]) / len(roce[-3:]) / 100.0, 4)
+    return out
+
 def fetch_screener_fundamentals(symbol):
     """Deep fundamentals for an Indian stock from screener.in (the go-to
     fundamentals site for Indian equities): the company quote page carries
@@ -664,6 +694,17 @@ def fetch_screener_fundamentals(symbol):
             if v is not None:
                 vals.append(v)
         return vals[-1] if vals else None
+
+    def row_vals(seg, label, span=3000):
+        """Every numeric cell of a statement row, oldest first."""
+        i = seg.find(label)
+        if i < 0:
+            return []
+        row = seg[i:i + span]
+        m = re.search(r"</tr>", row)
+        row = row[:m.start()] if m else row
+        return [v for v in (_num(re.sub(r"<[^>]+>", " ", c))
+                            for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)) if v is not None]
 
     def range_table(title):
         """Screener's '10Y/5Y/3Y/TTM' percentage tables -> {'3y','5y','ttm'}."""
@@ -760,6 +801,7 @@ def fetch_screener_fundamentals(symbol):
         if pm:
             info["promoterPledged"] = float(pm.group(1))
             info["pledgeSource"] = "screener.in"
+    info.update(_screener_multiyear(html, row_vals, sg, pg))
     info["fundamentalsSource"] = "screener.in"
     info["accountsBasis"] = basis
     return info

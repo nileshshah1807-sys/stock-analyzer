@@ -19,6 +19,7 @@ def page_heading(parent, icon, title, subtitle="", accent=None):
     ctk.CTkLabel(text_frame, text=f"{icon}  {title}", font=ctk.CTkFont(size=24, weight="bold"), text_color=Theme.BLUE).pack(anchor="w")
     if subtitle:
         ctk.CTkLabel(text_frame, text=subtitle, font=ctk.CTkFont(size=11), text_color=Theme.TEXT_MUTED).pack(anchor="w", pady=(0, 2))
-    right_frame = ctk.CTkFrame(bar, fg_color="transparent")
+    # an empty CTkFrame defaults to 200x200: headings with no buttons were 200 px tall
+    right_frame = ctk.CTkFrame(bar, fg_color="transparent", width=1, height=1)
     right_frame.grid(row=0, column=1, sticky="e")
     return right_frame
