@@ -79,14 +79,15 @@ def deliver(text, subject, files, env=os.environ):
     sent = []
     if env.get("TELEGRAM_BOT_TOKEN") and env.get("TELEGRAM_CHAT_ID"):
         try:
-            send_telegram(env["TELEGRAM_BOT_TOKEN"], env["TELEGRAM_CHAT_ID"], text, files)
+            send_telegram(env["TELEGRAM_BOT_TOKEN"].strip(), env["TELEGRAM_CHAT_ID"].strip(), text, files)
             sent.append("telegram")
         except Exception as e:
-            log.error(f"Telegram send failed: {type(e).__name__}: {e}")   # never log the token itself
+            # the message of some errors contains the URL, i.e. the token: log only the type / HTTP code
+            log.error(f"Telegram send failed: {type(e).__name__} {getattr(e, 'code', '')}")
     if env.get("GMAIL_ADDRESS") and env.get("GMAIL_APP_PASSWORD"):
         try:
-            send_gmail(env["GMAIL_ADDRESS"], env["GMAIL_APP_PASSWORD"],
-                       env.get("REPORT_EMAIL_TO") or env["GMAIL_ADDRESS"], subject, text, files)
+            send_gmail(env["GMAIL_ADDRESS"].strip(), env["GMAIL_APP_PASSWORD"].replace(" ", ""),
+                       (env.get("REPORT_EMAIL_TO") or env["GMAIL_ADDRESS"]).strip(), subject, text, files)
             sent.append("email")
         except Exception as e:
             log.error(f"Gmail send failed: {type(e).__name__}")

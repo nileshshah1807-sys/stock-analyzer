@@ -58,9 +58,10 @@ def test_deliver_sends_both_and_one_failure_does_not_stop_the_other(tmp_path, mo
         def send_message(self, msg):
             mails.append(msg)
     monkeypatch.setattr(weekly.smtplib, "SMTP_SSL", FakeSMTP)
-    env = {"TELEGRAM_BOT_TOKEN": "123:abc", "TELEGRAM_CHAT_ID": "42", "GMAIL_ADDRESS": "me@gmail.com",
+    env = {"TELEGRAM_BOT_TOKEN": " 123:abc ", "TELEGRAM_CHAT_ID": "42 ", "GMAIL_ADDRESS": "me@gmail.com",
            "GMAIL_APP_PASSWORD": "app-pass"}
     assert weekly.deliver("hello", "subj", [str(pdf)], env) == ["telegram", "email"]
+    assert [c.full_url for c in calls][0] == "https://api.telegram.org/bot123:abc/sendMessage", "pasted spaces removed"
     assert [c.full_url.rsplit("/", 1)[1] for c in calls] == ["sendMessage", "sendDocument"]
     assert b"%PDF-1.4 test" in calls[1].data and b'name="chat_id"' in calls[1].data
     m = mails[0]
