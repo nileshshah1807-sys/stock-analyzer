@@ -1,0 +1,56 @@
+# Weekly report: the full Multibagger screen plus the latest Top 20, as PDFs
+# sent to Telegram and/or Gmail (secrets below; a channel without its secrets
+# is skipped). Saturday 02:30 UTC = 8:00 AM IST; reports arrive ~9 AM IST.
+name: Weekly report
+
+on:
+  schedule:
+    - cron: "30 2 * * 6"
+  workflow_dispatch:           # "Run workflow" button for a report on demand
+    inputs:
+      max_tickers:
+        description: "Quick test: scan only this many stocks per market (empty = all)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends tk8.6 xvfb
+          python -m pip install -q -r requirements.txt
+
+      - name: Screen, make PDFs, send
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          REPORT_EMAIL_TO: ${{ secrets.REPORT_EMAIL_TO }}
+          WEEKLY_MAX_TICKERS: ${{ inputs.max_tickers }}
+        run: xvfb-run -a python scripts/weekly.py
+
+      - name: Keep the PDFs (Actions > this run > Artifacts)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-reports
+          path: weekly_reports/
+          retention-days: 30

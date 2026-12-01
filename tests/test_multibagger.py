@@ -72,24 +72,27 @@ def test_screen_runs_two_stages_saves_and_renders(bare_app, tmp_path, monkeypatc
     deep_calls = []
     monkeypatch.setattr(ui, "fetch_yahoo_quotes_batch", lambda t: quotes)
     monkeypatch.setattr(ui, "fetch_screener_fundamentals", lambda s: deep_calls.append(s) or (
-        {} if s == "BUSY" else dict(GOOD_IN, promoterPledged=20) if s == "PLEDGED" else dict(GOOD_IN)))
+        {} if s == "BUSY" else dict(GOOD_IN, promoterPledged=20) if s == "PLEDGED"
+        else dict(GOOD_IN, marketCap=9e11) if s == "SMEHUGE" else dict(GOOD_IN)))
     monkeypatch.setattr(ui, "fetch_yahoo_timeseries_metrics", lambda t: deep_calls.append(t) or {
         "returnOnEquity": 0.2, "salesGrowth5y": 0.15, "profitGrowth5y": 0.2, "debtToEquity": 30,
         "fcf3y": 40e6, "fcfLatest": 15e6, "assetGrowth3y": 0.05, "ebitdaGrowth3y": 0.02})   # misses one
     app = bare_app
     app.tabs = ctk.CTkTabview(app)
     app.tabs.add("Multibagger")
-    app._top20_market_tickers = lambda m: list(quotes)
+    # no Yahoo figures: an NSE SME stock that fits, one too big on screener.in, and a US stock (no source)
+    app._top20_market_tickers = lambda m: list(quotes) + ["SMEGOOD.NS", "SMEHUGE.NS", "NOQUOTEUS"]
     app.analyze_ticker = lambda t: None
     app.toast = lambda *a, **k: None
     app._build_multibagger_tab()
     run_mainloop_until(app, app._run_multibagger, lambda: not app._mb_running and "Done" in app.mb_status_var.get(),
                        timeout=30)
-    assert sorted(deep_calls) == ["BUSY", "GOOD", "PLEDGED", "SMALLUS"], "big company never deep-fetched"
+    assert sorted(deep_calls) == ["BUSY", "GOOD", "PLEDGED", "SMALLUS", "SMEGOOD", "SMEHUGE"],         "big company never deep-fetched; Indian stocks Yahoo lacks go to screener.in"
     shown = " ".join(labels_of(app.mb_results_frame))
     assert "GOOD.NS" in shown and "PASS" in shown and "Rs4.50" in shown, "no share-price floor"
     assert "SMALLUS" in shown and "1 miss" in shown and "PLEDGED.NS" not in shown
-    assert "1 pass, 1 miss one check, from 4 candidates" in app.mb_status_var.get()
+    assert "SMEGOOD.NS" in shown and "SMEHUGE.NS" not in shown, "screener.in's market value decides the band"
+    assert "2 pass, 1 miss one check, from 6 candidates" in app.mb_status_var.get()
     assert "1 could not be read" in app.mb_status_var.get()
     # second run comes from the 3-day cache; a rebuilt tab shows the saved result
     deep_calls.clear()

@@ -378,11 +378,9 @@ def top20_pdf():
     snap = load_last_scan(max_age=30 * 86400)
     if not snap:
         raise HTTPException(404, "No Top 20 scan yet")
-    def fill(rep):
-        rep.scored_stocks = list(snap["rows"])
-        rep._top20_total_scored = snap.get("total_scored") or len(rep.scored_stocks)
-        rep._buy_pool_size = snap.get("buy_pool") or len(rep.scored_stocks)
-        rep._top20_hidden = snap.get("hidden") or 0
-        rep._top20_fund_off, rep._top20_fund_partial = bool(snap.get("fund_off")), bool(snap.get("fund_partial"))
-    label = {"us": "US", "in": "INDIA"}.get(snap.get("market"), "ALL")
-    return _pdf(fill, lambda rep, buf: rep._generate_top20_pdf(buf, label), "top20_report.pdf")
+    from stock_analyzer.reports import top20_pdf_from_snapshot   # lazy: matplotlib is a slow cold start
+    buf = io.BytesIO()
+    top20_pdf_from_snapshot(buf, snap)
+    return Response(buf.getvalue(), media_type="application/pdf", headers={
+        "Content-Disposition": 'inline; filename="top20_report.pdf"',
+        "Cache-Control": "public, s-maxage=21600, stale-while-revalidate=86400"})

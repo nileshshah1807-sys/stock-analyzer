@@ -6,3 +6,5 @@ __pycache__/
 .pytest_cache/
 # personal screenshots
 uploads/
+weekly_reports/
+research_notes/

@@ -135,8 +135,12 @@ class MultibaggerMixin:
             q = quotes.get(t) or (cached.get(t) or {}).get("info") or {}
             if mb.quick_pass(q, mb.market_of(t)):
                 base[t] = dict(q)
+            elif mb.market_of(t) == "IN" and not q.get("marketCap"):
+                # Yahoo has no figures (mostly NSE SME): screener.in supplies market value and P/E
+                base[t] = dict(q)
         stage1 = list(base)
-        log.info(f"Multibagger: {len(stage1)} of {len(tickers)} pass the market value / P/E band")
+        log.info(f"Multibagger: {len(stage1)} of {len(tickers)} pass the market value / P/E band "
+                 "or have no Yahoo figures (India, checked on screener.in)")
         deep_cache = _load_json("multibagger_cache.json")
         now, done, rows, no_data = time.time(), 0, [], 0
 
@@ -162,6 +166,8 @@ class MultibaggerMixin:
                 if not got:
                     no_data += 1
                 info = dict(base[t], **got)
+                if not mb.quick_pass(info, mb.market_of(t)):
+                    continue              # screener.in's own market value / P/E is outside the band
                 ev = mb.evaluate(info, mb.market_of(t))
                 if not ev["flags"] and ev["known"] >= mb.MIN_KNOWN and ev["score"] >= ev["known"] - 1:
                     px = info.get("currentPrice") or info.get("regularMarketPrice")

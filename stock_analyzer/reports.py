@@ -567,3 +567,81 @@ class ReportsMixin:
                       va='center', family='sans-serif', linespacing=1.5)
             _pdf_brand_footer(fig4, "Disclaimer")
             pdf.savefig(fig4, bbox_inches='tight', facecolor='#f5f5f5'); plt.close(fig4)
+
+
+def generate_multibagger_pdf(fpath, rows, label, when, per_page=18):
+    """The Multibagger screen as a landscape PDF (rows from the Multibagger tab /
+    weekly job): one line per company, every check green / red / grey."""
+    from matplotlib.backends.backend_pdf import PdfPages
+    from matplotlib.figure import Figure   # GUI-free: also runs headless in the weekly job
+    import matplotlib.patches as mpatches
+    cols = [("#", 0.30), ("Ticker", 1.32), ("Company", 1.17), ("Mkt", 0.42), ("Price", 0.95), ("Result", 0.58),
+            ("Mkt value", 0.80), ("P/E", 0.42), ("ROCE/ROE", 1.20), ("Sales gr.", 0.78), ("Profit gr.", 0.78),
+            ("Debt/Eq", 0.62), ("FCF 3y", 0.75), ("Owners", 0.66), ("Assets/profit", 1.05)]
+    tot = sum(w for _, w in cols)
+    widths = [w / tot for _, w in cols]
+    xs = [sum(widths[:i]) for i in range(len(cols))]
+    tone = {True: '#13823a', False: '#c62828', None: '#9e9e9e'}
+    pages = [rows[i:i + per_page] for i in range(0, max(len(rows), 1), per_page)]
+    with PdfPages(fpath) as pdf:
+        for pg, chunk in enumerate(pages):
+            fig = Figure(figsize=(11, 8.5)); fig.patch.set_facecolor('white')
+            ax = fig.add_axes([0.03, 0.05, 0.94, 0.91]); ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
+            ax.text(0.0, 0.975, "MULTIBAGGER SCREEN" + (f"  (page {pg + 1})" if len(pages) > 1 else ""),
+                    fontsize=18, fontweight='bold', color='#1a1a2e', va='center', family='sans-serif')
+            ax.text(1.0, 0.975, when, fontsize=9, color='#555555', ha='right', va='center', family='sans-serif')
+            ax.text(0.0, 0.937, str(label).replace("$", r"\$"), fontsize=9, color='#333333', va='center',
+                    family='sans-serif')
+            hdr_y, row_h = 0.86, 0.038
+            ax.add_patch(mpatches.Rectangle((0, hdr_y), 1, 0.05, facecolor='#1a1a2e', edgecolor='none'))
+            for (name, _), x, w in zip(cols, xs, widths):
+                ax.text(x + w / 2, hdr_y + 0.025, name, fontsize=7.5, fontweight='bold', color='white',
+                        ha='center', va='center', family='sans-serif')
+            if not rows:
+                ax.text(0.5, hdr_y - 0.1, "No company fits the rules this week.", fontsize=12, color='#555555',
+                        ha='center', family='sans-serif')
+            for j, r in enumerate(chunk):
+                y = hdr_y - (j + 1) * row_h
+                ax.add_patch(mpatches.Rectangle((0, y), 1, row_h, edgecolor='none',
+                                                facecolor='#e9f6ec' if r["passed"] else ('#f3f6fa' if j % 2 else 'white')))
+                ax.plot([0, 1], [y, y], color='#d5dce4', linewidth=0.6)
+                cells = [(str(pg * per_page + j + 1), '#555555', True), (r["ticker"], '#0b5ea8', True),
+                         (r["company"], '#333333', False), (r["market"], '#555555', True), (r["price"], '#1b1b1b', False),
+                         ("PASS" if r["passed"] else "1 miss", '#13823a' if r["passed"] else '#b36b00', True)]
+                cells += [(text, tone[ok], ok is True) for _, text, ok in r["checks"]]
+                for (text, color, bold), x, w in zip(cells, xs, widths):
+                    room = int(w * 11 * 0.94 * 72 / (8 * (0.62 if bold else 0.56))) - 1   # shortcut: avg glyph width
+                    text = str(text)
+                    text = (text if len(text) <= room else text[:max(1, room - 1)] + "…").replace("$", r"\$")
+                    ax.text(x + w / 2, y + row_h / 2, text, fontsize=8, color=color, ha='center', va='center',
+                            fontweight='bold' if bold else 'normal', family='sans-serif')
+            for x in xs[1:]:
+                ax.plot([x, x], [hdr_y - len(chunk) * row_h, hdr_y], color='#d5dce4', linewidth=0.6)
+            notes = ["Rules - India / US: market value Rs300-5,000 cr / $150M-2B; P/E up to 25 / 30; ROCE 15%+ / ROE 12%+; "
+                     "5-yr sales growth 12%+ / 10-50%; 5-yr profit growth 15%+; debt/equity < 0.5 / 1.0;",
+                     "positive 3-yr free cash flow; promoters 50%+ / insiders 5%+; assets not growing faster than "
+                     "operating profit. Removed: pledging, negative net worth, cash burn. No share-price floor.",
+                     "Green = passes, red = fails, '-' = no data (not counted). PASS = every check with data passed. "
+                     "Sorted by free-cash-flow yield. Past-winner traits only - a model screen, not investment advice."]
+            for k, line in enumerate(notes):
+                ax.text(0.0, 0.085 - k * 0.024, line.replace("$", r"\$"), fontsize=7.5, color='#555555',
+                        family='sans-serif')
+            _pdf_brand_footer(fig, "Weekly Multibagger Screen")
+            pdf.savefig(fig, facecolor='white')
+
+
+def top20_pdf_from_snapshot(fpath, snap):
+    """The Top 20 PDF straight from a saved scan (website + weekly job): a
+    window-free ReportsMixin with just the state the generator reads."""
+    from stock_analyzer.pipeline import rating_for
+
+    class _Top20Report(ReportsMixin):
+        def _rating_for(self, combined, ui=False):
+            return rating_for(combined)
+    rep = _Top20Report()
+    rep.scored_stocks = list(snap["rows"])
+    rep._top20_total_scored = snap.get("total_scored") or len(rep.scored_stocks)
+    rep._buy_pool_size = snap.get("buy_pool") or len(rep.scored_stocks)
+    rep._top20_hidden = snap.get("hidden") or 0
+    rep._top20_fund_off, rep._top20_fund_partial = bool(snap.get("fund_off")), bool(snap.get("fund_partial"))
+    rep._generate_top20_pdf(fpath, {"us": "US", "in": "INDIA"}.get(snap.get("market"), "ALL"))
