@@ -126,7 +126,7 @@ def main():
             + "\nA model screen, not investment advice.")
     sent = deliver(text, f"Weekly stock report {day}", files)
     log.info(f"weekly done: {json.dumps({'rows': len(rows), 'sent': sent, 'minutes': round((time.time() - t0) / 60, 1)})}")
-    return 0
+    return 0 if sent else 1        # red cross on GitHub when nothing reached you
 
 
 if __name__ == "__main__":

@@ -84,7 +84,7 @@ def test_weekly_run_end_to_end(tmp_path, monkeypatch):
                       "beta": 1.2, "beta_pct": 46, "coverage": 0.8}], "market": "all", "total_scored": 100}
     monkeypatch.setattr(weekly, "load_last_scan", lambda max_age=0: snap)
     sent = {}
-    monkeypatch.setattr(weekly, "deliver", lambda text, subject, files: sent.update(text=text, files=files) or [])
+    monkeypatch.setattr(weekly, "deliver", lambda text, subject, files: sent.update(text=text, files=files) or ["telegram"])
     assert weekly.main() == 0
     names = sorted(os.path.basename(f) for f in sent["files"])
     assert names[0].startswith("multibagger_") and names[1].startswith("top20_") and len(names) == 2
