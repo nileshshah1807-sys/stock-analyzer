@@ -5,6 +5,7 @@ name: Weekly report
 
 on:
   schedule:                    # GitHub starts timed runs hours late or not at all, so three
+    - cron: "30 18 * * 5"      # Sat 00:00 IST, so even a run hours late arrives Saturday morning
     - cron: "30 2 * * 6"       # Saturday tries; the first to run sends, the others skip
     - cron: "30 5 * * 6"
     - cron: "30 8 * * 6"
