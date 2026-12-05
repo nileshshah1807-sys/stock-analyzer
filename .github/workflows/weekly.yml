@@ -4,8 +4,10 @@
 name: Weekly report
 
 on:
-  schedule:
-    - cron: "30 2 * * 6"
+  schedule:                    # GitHub starts timed runs hours late or not at all, so three
+    - cron: "30 2 * * 6"       # Saturday tries; the first to run sends, the others skip
+    - cron: "30 5 * * 6"
+    - cron: "30 8 * * 6"
   workflow_dispatch:           # "Run workflow" button for a report on demand
     inputs:
       max_tickers:
@@ -15,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: read                # lets the run see whether this week's report already went out
 
 concurrency:
   group: weekly-report
@@ -25,19 +28,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
+      - name: Already sent this week?
+        id: guard
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow weekly.yml --status success                 --created ">=$(date -u -d '2 days ago' +%F)" --json databaseId -q length)
+          echo "Successful weekly runs in the last 2 days: $n"
+          echo "skip=$([ "$n" -gt 0 ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
+        if: steps.guard.outputs.skip != 'yes'
 
       - uses: actions/setup-python@v5
+        if: steps.guard.outputs.skip != 'yes'
         with:
           python-version: "3.14"
           cache: pip
 
       - name: Install
+        if: steps.guard.outputs.skip != 'yes'
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends tk8.6 xvfb
           python -m pip install -q -r requirements.txt
 
       - name: Screen, make PDFs, send
+        if: steps.guard.outputs.skip != 'yes'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -48,7 +65,7 @@ jobs:
         run: xvfb-run -a python scripts/weekly.py
 
       - name: Keep the PDFs (Actions > this run > Artifacts)
-        if: always()
+        if: always() && steps.guard.outputs.skip != 'yes'
         uses: actions/upload-artifact@v4
         with:
           name: weekly-reports
