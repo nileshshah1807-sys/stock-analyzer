@@ -146,7 +146,7 @@ function renderScore() {
   const s = state.stock; const sc = s.scores;
   const ctx = `Scored on ${sc.bars} daily bars${sc.window_end ? ` to ${String(sc.window_end).slice(0, 10)}` : ""} (1y window, same as the Daily Top 20) | benchmark: ${sc.bench_name || "unavailable - relative strength / computed beta skipped"} | sector rules: ${sc.family}${sc.sector_relative ? " (P/E & P/B vs sector median)" : ""}`;
   const beta = sc.beta.details.map(([m, v, sig, pts]) => [m, sc.beta_value !== null ? `${v} (${sc.beta_src})` : v, sig, pts]);
-  const oc = sc.overall >= 70 ? "up" : sc.overall >= 40 ? "warn" : "down";
+  const oc = overallCls(sc.overall);
   panel("Score").innerHTML = head(`Overall score - ${s.ticker}`, "STRONG 70+ | POSITIVE 55+ | NEUTRAL 40+ | WEAK below 40 - a model score, not a recommendation")
     + `<p class="fresh">${esc(ctx)}</p>
     <div class="card overall"><h3>OVERALL RATING</h3><div class="big ${oc}">${num(sc.overall, 0)}%</div><div class="zone ${oc}" style="font-size:1.2rem;font-weight:800">${esc(sc.rating)}</div>
@@ -260,6 +260,8 @@ async function renderCompare() {
 
 // ------------------------------------------------------------ AI summary
 function aiSettings() { return store.get("ai", { provider: "local", key: "", model: "" }); }
+// Overall-score colour follows the rating: POSITIVE+ (55) green, NEUTRAL (40) yellow, WEAK red.
+const overallCls = (v) => (v >= 55 ? "up" : v >= 40 ? "warn" : "down");
 const TONE_MARK = { up: "▲", down: "▼", flat: "•" };
 async function renderAiSummary() {
   const p = panel("AI Summary"); const t = state.ticker; const ai = aiSettings();
@@ -271,7 +273,7 @@ async function renderAiSummary() {
     const r = await post("/api/ai-summary", { ticker: t, period: state.period, provider: ai.provider, key: ai.key, model: ai.model });
     if (state.ticker !== t) return;
     const b = r.brief;
-    const cls = b.overall >= 60 ? "up" : b.overall >= 40 ? "warn" : "down";
+    const cls = overallCls(b.overall);
     p.innerHTML = head(title, sub)
       + `<div class="card brief-top"><div class="brief-score ${cls}"><b>${Math.round(b.overall)}</b><span>${esc(b.rating)}</span></div><p>${esc(b.headline)}</p></div>`
       + (r.ai_text ? `<div class="card"><h3>AI write-up (${esc(r.engine)})</h3><p class="brief-text">${esc(r.ai_text)}</p></div>` : "")
@@ -359,7 +361,7 @@ async function renderTop20() {
         <button class="btn small" type="button" id="t20csv">CSV</button><a class="btn small" href="/api/top20.pdf" target="_blank" rel="noopener">PDF report</a></div>
       <div class="card table-wrap"><table><thead><tr><th>#</th><th>Stock</th><th>Company</th><th>Market</th><th class="n">Price</th><th class="n">Fund.</th><th class="n">Tech.</th><th class="n">Mom.</th><th class="n">Risk</th><th class="n">Beta</th><th class="n">News</th><th class="n">Own.</th><th class="n">Overall</th><th>Rating</th></tr></thead><tbody>
       ${view.map((r, i) => `<tr class="clickable" data-t="${esc(r.ticker)}"><td>${i + 1}</td><td><strong class="info">${esc(r.ticker)}</strong></td><td>${esc(r.company || "")}</td><td>${esc(r.market || "")}</td><td class="n">${esc(r.price || "")}</td>
-        ${cell(r.fundamental_adj ?? r.fundamental)}${cell(r.technical)}${cell(r.momentum ?? 0)}${cell(r.risk ?? 0)}<td class="n">${r.beta === null || r.beta === undefined ? "-" : num(r.beta)}</td>${[r.news, r.ownership].map((v) => (v === null || v === undefined ? `<td class="n muted">-</td>` : cell(v))).join("")}${cell(r.combined)}<td><span class="badge">${rating(r.combined)}</span></td></tr>`).join("")}</tbody></table></div>`
+        ${cell(r.fundamental_adj ?? r.fundamental)}${cell(r.technical)}${cell(r.momentum ?? 0)}${cell(r.risk ?? 0)}<td class="n">${r.beta === null || r.beta === undefined ? "-" : num(r.beta)}</td>${[r.news, r.ownership].map((v) => (v === null || v === undefined ? `<td class="n muted">-</td>` : cell(v))).join("")}<td class="n ${overallCls(r.combined)}">${num(r.combined, 0)}%</td><td><span class="badge">${rating(r.combined)}</span></td></tr>`).join("")}</tbody></table></div>`
       + renderBacktest(bt);
     p.querySelectorAll("input[name=t20m]").forEach((el) => el.addEventListener("change", () => { store.set("t20market", el.value); renderTop20(); }));
     p.querySelectorAll("tr[data-t]").forEach((tr) => (tr.onclick = () => analyze(tr.dataset.t)));

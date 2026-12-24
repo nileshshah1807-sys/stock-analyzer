@@ -230,7 +230,7 @@ class Top20Mixin:
             fund_show = stock.get('fundamental_adj', stock['fundamental'])
             f_color = Theme.GREEN if fund_show >= 60 else Theme.YELLOW if fund_show >= 40 else Theme.RED
             t_color = Theme.GREEN if stock['technical'] >= 60 else Theme.YELLOW if stock['technical'] >= 40 else Theme.RED
-            c_color = Theme.GREEN if combined >= 60 else Theme.YELLOW if combined >= 40 else Theme.RED
+            c_color = rating_color   # same cut-offs as the rating (55 = POSITIVE), not 60/40
             if rank == 1:
                 rank_text = "1st"
             elif rank == 2:
