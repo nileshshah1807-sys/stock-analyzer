@@ -7,6 +7,7 @@ import time
 import urllib.request
 import urllib.parse
 from stock_analyzer.config import CACHE_DIR
+from stock_analyzer.storage import write_json_atomic
 
 # SEC EDGAR fair-access policy: every request must say who is asking
 # ('Name contact@domain'). Settings -> 'SEC EDGAR contact' fills this in;
@@ -86,8 +87,7 @@ def _sec_cik_map():
                 for v in rows.values() if v.get("ticker") and v.get("cik_str")}
         if data:
             _SEC_TICKER_CIK_CACHE.update(ts=now, map=data)
-            with open(p, "w") as f:
-                json.dump(data, f)
+            write_json_atomic(p, data)
     except Exception:
         data = _SEC_TICKER_CIK_CACHE["map"]
     return data

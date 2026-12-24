@@ -13,6 +13,7 @@ import urllib.request
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from stock_analyzer.config import CACHE_DIR, USER_AGENTS
+from stock_analyzer.storage import write_json_atomic
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources.sec import SEC_CONTACT, sec_cusip
 from stock_analyzer.sources.yahoo import _yahoo_quote_session, _yf_quote_session
@@ -578,8 +579,7 @@ def _fund_series_map():
         return _SH_SERIES_MAP["map"]
     _SH_SERIES_MAP.update(ts=now, map=data)
     try:
-        with open(p, "w") as f:
-            json.dump(data, f)
+        write_json_atomic(p, data)
     except Exception:
         pass
     return data

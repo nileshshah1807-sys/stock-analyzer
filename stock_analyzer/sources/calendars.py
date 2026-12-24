@@ -8,6 +8,7 @@ import time
 import urllib.request
 import urllib.parse
 from stock_analyzer.config import CACHE_DIR, USER_AGENTS
+from stock_analyzer.storage import write_json_atomic
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources.india import _nse_quote_opener, _nse_session
 
@@ -96,8 +97,7 @@ def nse_holidays(fetch=False):
             log.debug(f"NSE holiday master fetch failed: {e}")
         if days:
             try:
-                with open(p, "w", encoding="utf-8") as f:
-                    json.dump(sorted(d.isoformat() for d in days), f)
+                write_json_atomic(p, sorted(d.isoformat() for d in days))
             except Exception:
                 pass
             _NSE_HOLIDAYS.update(days=days, ts=now)

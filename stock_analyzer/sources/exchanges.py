@@ -7,6 +7,7 @@ import time
 import urllib.request
 import urllib.parse
 from stock_analyzer.config import CACHE_DIR, SYMBOL_MASTER_TTL, TICKER_RE, USER_AGENTS
+from stock_analyzer.storage import write_json_atomic
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources import symbols
 from stock_analyzer.sources.india import _nse_quote_opener
@@ -491,8 +492,7 @@ def refresh_symbol_master(force=False):
         master["timestamp"] = now
         symbols.register_master(master)
     try:
-        with open(_symbol_master_path(), "w") as f:
-            json.dump(master, f)
+        write_json_atomic(_symbol_master_path(), master)
     except Exception:
         pass
     return updated, master

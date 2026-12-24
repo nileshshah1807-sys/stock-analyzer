@@ -1,9 +1,9 @@
 """Searchable ticker database built from the exchange symbol masters."""
 from __future__ import annotations
-import json
 import os
 import threading
 from stock_analyzer.config import CACHE_DIR, _BUILTIN_US_ETFS
+from stock_analyzer.storage import write_json_atomic
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources import symbols
 from stock_analyzer.sources.exchanges import load_symbol_master_cache, refresh_symbol_master
@@ -25,8 +25,7 @@ class TickerDbMixin:
                 pass
         self._build_ticker_db()
         try:
-            with open(db_path, "w", encoding="utf-8") as f:
-                json.dump(self.ticker_db, f, ensure_ascii=False)
+            write_json_atomic(db_path, self.ticker_db, ensure_ascii=False)
         except Exception:
             pass
         # Refresh the official NSE/BSE scrip masters in the background (24h TTL);
@@ -651,8 +650,7 @@ class TickerDbMixin:
                                       master.get("nse_meta", {}))
                 self.ticker_db = db
                 try:
-                    with open(os.path.join(CACHE_DIR, "ticker_db.json"), "w", encoding="utf-8") as f:
-                        json.dump(db, f, ensure_ascii=False)
+                    write_json_atomic(os.path.join(CACHE_DIR, "ticker_db.json"), db, ensure_ascii=False)
                 except Exception:
                     pass
                 log.info(f"Scrip masters refreshed - US {len(us)}, NSE {len(nse)}, BSE {len(bse)} scrips")

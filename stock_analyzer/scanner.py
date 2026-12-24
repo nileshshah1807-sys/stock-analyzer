@@ -20,6 +20,7 @@ from stock_analyzer.config import (
     TOP20_MIN_PRICE_US, TOP20_PRICE_PERIOD, TOP20_US_CAP, TOP20_W_BETA, TOP20_W_FUND,
     TOP20_W_MOM, TOP20_W_NEWS, TOP20_W_OWN, TOP20_W_RISK, TOP20_W_TECH, US_TICKERS, _BUILTIN_US_ETFS,
     _INFO_CACHE_KEYS)
+from stock_analyzer.storage import write_json_atomic
 from stock_analyzer.logsetup import log
 from stock_analyzer.sources.exchanges import build_isin_cross_map, load_symbol_master_cache
 from stock_analyzer.sources.india import (
@@ -318,8 +319,7 @@ class Top20ScanMixin:
             items.sort(key=lambda kv: kv[1].get("ts", 0), reverse=True)
             cache = dict(items[:8000])
             self._info_cache_data = cache
-            with open(os.path.join(CACHE_DIR, "fundamentals_cache.json"), "w") as f:
-                json.dump(cache, f)
+            write_json_atomic(os.path.join(CACHE_DIR, "fundamentals_cache.json"), cache)
         except Exception:
             pass
     def _fetch_info_with_retry(self, ticker, tries=4, deepen=False):
