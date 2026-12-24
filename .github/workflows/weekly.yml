@@ -2,6 +2,8 @@
 # sent to Telegram and/or Gmail (secrets below; a channel without its secrets
 # is skipped). Saturday 02:30 UTC = 8:00 AM IST; reports arrive ~9 AM IST.
 name: Weekly report
+# quick tests are titled apart so the "already sent" check below ignores them
+run-name: ${{ inputs.max_tickers && 'Weekly report (quick test)' || 'Weekly report' }}
 
 on:
   schedule:                    # GitHub starts timed runs hours late or not at all, so three
@@ -27,7 +29,7 @@ concurrency:
 jobs:
   report:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300          # full runs take ~2h10m; public repos allow up to 6h
     steps:
       - name: Already sent this week?
         id: guard
@@ -35,7 +37,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow weekly.yml --status success                 --created ">=$(date -u -d '2 days ago' +%F)" --json databaseId -q length)
+          n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow weekly.yml --status success \
+                --created ">=$(date -u -d '2 days ago' +%F)" --json displayTitle \
+                -q '[.[] | select(.displayTitle | contains("quick test") | not)] | length')
           echo "Successful weekly runs in the last 2 days: $n"
           echo "skip=$([ "$n" -gt 0 ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
 
