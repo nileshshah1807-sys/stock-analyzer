@@ -30,22 +30,15 @@ def llm_complete(settings, system, prompt, max_tokens=1024):
         if not key:
             raise ValueError("Gemini API key missing (Settings)")
         model = settings.get("gemini_model") or SettingsManager.DEFAULTS["gemini_model"]
-        try:
-            from google import genai
-            from google.genai import types
-        except ImportError:
-            genai = None
-        if genai is not None:
-            resp = genai.Client(api_key=key).models.generate_content(
-                model=model, contents=prompt,
-                config=types.GenerateContentConfig(system_instruction=system,
-                                                   max_output_tokens=max_tokens))
-            text = (resp.text or "").strip()
-        else:
-            import google.generativeai as legacy   # support ended - fallback only
-            legacy.configure(api_key=key)
-            text = (legacy.GenerativeModel(model, system_instruction=system)
-                    .generate_content(prompt).text or "").strip()
+        # Only google-genai: its key is per-client. The old google.generativeai
+        # package set one key for the whole process, so web visitors could share keys.
+        from google import genai
+        from google.genai import types
+        resp = genai.Client(api_key=key).models.generate_content(
+            model=model, contents=prompt,
+            config=types.GenerateContentConfig(system_instruction=system,
+                                               max_output_tokens=max_tokens))
+        text = (resp.text or "").strip()
     else:
         raise ValueError("no cloud AI provider selected")
     if not text:

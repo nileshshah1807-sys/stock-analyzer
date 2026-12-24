@@ -18,7 +18,7 @@ a = Analysis(
     excludes=[
         # test / build tools are never needed inside the app
         "pytest", "_pytest", "PyInstaller", "pyflakes", "IPython",
-        # retired Gemini SDK: only a fallback when google-genai is missing,
+        # retired Gemini SDK: the app no longer uses it,
         # and it drags in grpc + protobuf (~40 MB)
         "google.generativeai", "google.ai.generativelanguage",
         # only yfinance's optional repair=True price repair uses scipy (~80 MB);
