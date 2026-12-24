@@ -161,6 +161,11 @@ class MultibaggerMixin:
             for fut in as_completed(futs):
                 t, got = fut.result()
                 done += 1
+                if done % 10 == 0 or done == len(stage1):
+                    self._mb_ui(f"Checked {done:,} of {len(stage1):,} candidates - {len(rows)} fit so far"
+                                + (" - stopping..." if self._mb_stop else ""), 0.05 + 0.95 * done / max(1, len(stage1)))
+                    if done % 50 == 0:
+                        write_json_atomic(os.path.join(CACHE_DIR, "multibagger_cache.json"), deep_cache)
                 if got is None:
                     continue
                 if not got:
@@ -176,11 +181,6 @@ class MultibaggerMixin:
                                  "price": f"{currency_symbol(t)}{px:,.2f}" if isinstance(px, (int, float)) else "-",
                                  "passed": ev["passed"], "score": ev["score"], "known": ev["known"],
                                  "checks": [list(c) for c in ev["checks"]], "fcf_yield": ev["fcf_yield"]})
-                if done % 10 == 0 or done == len(stage1):
-                    self._mb_ui(f"Checked {done:,} of {len(stage1):,} candidates - {len(rows)} fit so far"
-                                + (" - stopping..." if self._mb_stop else ""), 0.05 + 0.95 * done / max(1, len(stage1)))
-                    if done % 50 == 0:
-                        write_json_atomic(os.path.join(CACHE_DIR, "multibagger_cache.json"), deep_cache)
         write_json_atomic(os.path.join(CACHE_DIR, "multibagger_cache.json"),
                           {t: e for t, e in deep_cache.items() if now - e.get("ts", 0) < MB_DEEP_TTL})
         rows.sort(key=lambda r: (not r["passed"], -(r["fcf_yield"] if r["fcf_yield"] is not None else -9)))
